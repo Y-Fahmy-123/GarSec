@@ -1,0 +1,24 @@
+# Never commit secrets or local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private material: the vulnerability ledger and injection notes stay outside the repo
+ledger/
+*.ledger.md
+private/
+
+# Dependencies and builds
+node_modules/
+__pycache__/
+*.pyc
+dist/
+build/
+coverage/
+
+# OS and editor files
+.DS_Store
+.vscode/
+.idea/
