@@ -1,0 +1,3597 @@
+openapi: 3.1.0
+info:
+  title: Duebird API
+  version: 1.0.0
+  description: 'Contract for Duebird v1.0. Written before implementation (P1) and reviewed against the OWASP API Security
+    Top 10; see docs/01-requirements/api-contract-review.md.
+
+
+    Extensions on every operation:
+
+    - x-roles: who may call it (owner, accountant, viewer, staff, payer, anonymous, api-key, payment-provider). Anyone else
+    gets 404 inside an organization, 403 elsewhere.
+
+    - x-rate-limit-class: limits defined in docs/01-requirements/sensitive-flows.md.
+
+    - x-security-impact: whether changes to it need the security Definition of Done.
+
+    - x-api-key-scopes: scope an API token needs; operations without it are not available to API keys.
+
+    - x-audit-event: event written to the audit log.'
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+- url: https://api.duebird.test
+  description: Local training environment
+tags:
+- name: Organizations
+- name: Sign-in
+- name: Enterprise SSO
+- name: Customers
+- name: Invoices
+- name: Attachments
+- name: Payments
+- name: Payer
+- name: Payment provider
+- name: Webhooks
+- name: Reminders
+- name: Reports
+- name: Public API
+- name: Plan and referrals
+- name: Admin
+paths:
+  /v1/signup:
+    post:
+      summary: Sign up and create an organization
+      operationId: signup
+      tags:
+      - Organizations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      security: []
+      responses:
+        '202':
+          description: Verification email sent. Same response whether or not the email is already registered.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: org.signup_requested
+  /v1/signup/verify:
+    post:
+      summary: Verify signup email and activate the organization
+      operationId: verifySignup
+      tags:
+      - Organizations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 43
+                  maxLength: 64
+      security: []
+      responses:
+        '201':
+          description: Organization active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: org.created
+  /v1/me:
+    get:
+      summary: Current user and memberships
+      operationId: getMe
+      tags:
+      - Organizations
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /v1/orgs/{orgId}:
+    get:
+      summary: Get organization
+      operationId: getOrg
+      tags:
+      - Organizations
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+    patch:
+      summary: Update organization profile and branding
+      operationId: updateOrg
+      tags:
+      - Organizations
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationUpdate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: org.updated
+  /v1/orgs/{orgId}/logo:
+    put:
+      summary: Upload organization logo
+      operationId: uploadLogo
+      tags:
+      - Organizations
+      description: PNG or JPEG only, at most 1 MiB, checked by content, not by extension or Content-Type.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Logo stored
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: org.logo_updated
+  /v1/orgs/{orgId}/members:
+    get:
+      summary: List members
+      operationId: listMembers
+      tags:
+      - Organizations
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /v1/orgs/{orgId}/members/{memberId}:
+    patch:
+      summary: Change a member's role
+      operationId: updateMember
+      tags:
+      - Organizations
+      description: The last owner cannot be demoted. A role change ends the member's active sessions.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/memberId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - role
+              additionalProperties: false
+              properties:
+                role:
+                  $ref: '#/components/schemas/Role'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: member.role_changed
+    delete:
+      summary: Remove a member
+      operationId: removeMember
+      tags:
+      - Organizations
+      description: Ends the member's sessions and revokes API keys they created.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/memberId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Removed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: member.removed
+  /v1/orgs/{orgId}/invites:
+    post:
+      summary: Invite a member
+      operationId: createInvite
+      tags:
+      - Organizations
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteCreate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Invite sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: member.invited
+  /v1/invites/accept:
+    post:
+      summary: Accept an invite
+      operationId: acceptInvite
+      tags:
+      - Organizations
+      description: Single use, expires after 7 days, valid only for a signed-in user whose verified email matches the invite.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 43
+                  maxLength: 64
+      security:
+      - session: []
+      responses:
+        '200':
+          description: Joined
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Member'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - authenticated
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: member.joined
+  /v1/orgs/{orgId}/audit-events:
+    get:
+      summary: List audit events
+      operationId: listAuditEvents
+      tags:
+      - Organizations
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Audit events, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /v1/auth/magic-link:
+    post:
+      summary: Request a magic sign-in link
+      operationId: requestMagicLink
+      tags:
+      - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+      security: []
+      responses:
+        '202':
+          description: Same response whether or not the email exists
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.magic_link_requested
+  /v1/auth/magic-link/verify:
+    post:
+      summary: Sign in with a magic link
+      operationId: verifyMagicLink
+      tags:
+      - Sign-in
+      description: 'Token: at least 128 bits from a CSPRNG, single use, expires after 15 minutes, stored hashed.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - token
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 43
+                  maxLength: 64
+      security: []
+      responses:
+        '200':
+          description: Signed in; session cookie set
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.signed_in
+  /v1/auth/sessions:
+    get:
+      summary: List my active sessions
+      operationId: listSessions
+      tags:
+      - Sign-in
+      security:
+      - session: []
+      responses:
+        '200':
+          description: Sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Session'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /v1/auth/sessions/{sessionId}:
+    delete:
+      summary: End one of my sessions
+      operationId: endSession
+      tags:
+      - Sign-in
+      parameters:
+      - $ref: '#/components/parameters/sessionId'
+      security:
+      - session: []
+      responses:
+        '204':
+          description: Ended
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: auth.session_ended
+  /v1/auth/logout:
+    post:
+      summary: Sign out
+      operationId: logout
+      tags:
+      - Sign-in
+      security:
+      - session: []
+      responses:
+        '204':
+          description: Signed out everywhere this session reaches, including Keycloak
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: auth.signed_out
+  /v1/orgs/{orgId}/sso:
+    get:
+      summary: Get SSO configuration
+      operationId: getSso
+      tags:
+      - Enterprise SSO
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+    put:
+      summary: Configure enterprise SSO (OIDC)
+      operationId: putSso
+      tags:
+      - Enterprise SSO
+      description: Only users whose email domain the organization has verified are linked through this provider.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SsoConfigUpdate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoConfig'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: sso.configured
+  /v1/orgs/{orgId}/sso/domains:
+    post:
+      summary: Start verifying an email domain
+      operationId: addSsoDomain
+      tags:
+      - Enterprise SSO
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - domain
+              additionalProperties: false
+              properties:
+                domain:
+                  type: string
+                  format: hostname
+                  maxLength: 253
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: DNS TXT record to publish
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoDomain'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: sso.domain_added
+  /v1/orgs/{orgId}/sso/domains/{domainId}/verify:
+    post:
+      summary: Check the DNS record and verify the domain
+      operationId: verifySsoDomain
+      tags:
+      - Enterprise SSO
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/domainId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SsoDomain'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: sso.domain_verified
+  /v1/orgs/{orgId}/customers:
+    get:
+      summary: List customers
+      operationId: listCustomers
+      tags:
+      - Customers
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/q'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Customers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - customers:read
+    post:
+      summary: Create customer
+      operationId: createCustomer
+      tags:
+      - Customers
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - customers:write
+      x-audit-event: customer.created
+  /v1/orgs/{orgId}/customers/{customerId}:
+    get:
+      summary: Get customer
+      operationId: getCustomer
+      tags:
+      - Customers
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/customerId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Customer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - customers:read
+    patch:
+      summary: Update customer
+      operationId: updateCustomer
+      tags:
+      - Customers
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/customerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - customers:write
+      x-audit-event: customer.updated
+    delete:
+      summary: Delete customer and their personal data
+      operationId: deleteCustomer
+      tags:
+      - Customers
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/customerId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Deleted; issued invoices keep only the name and tax ID required for records
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: customer.deleted
+  /v1/orgs/{orgId}/invoices:
+    get:
+      summary: Search and list invoices
+      operationId: listInvoices
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      - $ref: '#/components/parameters/q'
+      - $ref: '#/components/parameters/invoiceStatus'
+      - $ref: '#/components/parameters/invoiceSort'
+      - $ref: '#/components/parameters/expand'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Invoices
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:read
+    post:
+      summary: Create draft invoice
+      operationId: createInvoice
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: invoice.created
+  /v1/orgs/{orgId}/invoices/{invoiceId}:
+    get:
+      summary: Get invoice
+      operationId: getInvoice
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      - $ref: '#/components/parameters/expand'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Invoice
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:read
+    patch:
+      summary: Edit draft invoice
+      operationId: updateInvoice
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '409':
+          description: Invoice is not a draft
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: invoice.updated
+  /v1/orgs/{orgId}/invoices/{invoiceId}/send:
+    post:
+      summary: Send invoice to the customer
+      operationId: sendInvoice
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: invoice.sent
+  /v1/orgs/{orgId}/invoices/{invoiceId}/void:
+    post:
+      summary: Void invoice
+      operationId: voidInvoice
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Voided
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '409':
+          description: Invoice has payments; issue a credit note instead
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: invoice.voided
+  /v1/orgs/{orgId}/invoices/bulk:
+    post:
+      summary: Apply one action to many invoices
+      operationId: bulkInvoices
+      tags:
+      - Invoices
+      description: Every invoice ID is checked against the organization and the caller's role; IDs that fail are reported,
+        never acted on.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkRequest'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Per-invoice results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: invoice.bulk_action
+  /v1/orgs/{orgId}/invoices/{invoiceId}/pdf:
+    get:
+      summary: Download invoice PDF
+      operationId: getInvoicePdf
+      tags:
+      - Invoices
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:read
+  /v1/orgs/{orgId}/invoices/{invoiceId}/attachments:
+    post:
+      summary: Upload a receipt or attachment
+      operationId: uploadAttachment
+      tags:
+      - Attachments
+      description: JPEG, PNG, or PDF only, checked by content; at most 10 MiB; stored under a server-generated key.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: expensive
+      x-security-impact: true
+      x-api-key-scopes:
+      - attachments:write
+      x-audit-event: attachment.uploaded
+  /v1/orgs/{orgId}/attachments/{attachmentId}:
+    get:
+      summary: Download an attachment
+      operationId: getAttachment
+      tags:
+      - Attachments
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/attachmentId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: 'File, served with Content-Disposition: attachment and nosniff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - attachments:read
+    delete:
+      summary: Delete an attachment
+      operationId: deleteAttachment
+      tags:
+      - Attachments
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/attachmentId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - attachments:write
+      x-audit-event: attachment.deleted
+  /v1/orgs/{orgId}/payments:
+    get:
+      summary: List payments
+      operationId: listPayments
+      tags:
+      - Payments
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Payments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - payments:read
+  /v1/orgs/{orgId}/payments/{paymentId}/refunds:
+    post:
+      summary: Refund a payment, fully or partly
+      operationId: createRefund
+      tags:
+      - Payments
+      description: Refundable amount = captured amount minus earlier refunds. Requires MFA in the current session.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/paymentId'
+      - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundCreate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Refund requested from the payment provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '409':
+          description: Amount exceeds what is refundable
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: money
+      x-security-impact: true
+      x-api-key-scopes:
+      - refunds:write
+      x-audit-event: payment.refund_requested
+  /v1/orgs/{orgId}/invoices/{invoiceId}/credit-notes:
+    post:
+      summary: Issue a credit note against an invoice
+      operationId: createCreditNote
+      tags:
+      - Payments
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreditNoteCreate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreditNote'
+        '409':
+          description: Amount exceeds the invoice's outstanding balance
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: money
+      x-security-impact: true
+      x-api-key-scopes:
+      - refunds:write
+      x-audit-event: credit_note.issued
+  /v1/orgs/{orgId}/credit-notes:
+    get:
+      summary: List credit notes
+      operationId: listCreditNotes
+      tags:
+      - Payments
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Credit notes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CreditNote'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - payments:read
+  /v1/pay/{payToken}:
+    get:
+      summary: Payer views an invoice
+      operationId: getPayerInvoice
+      tags:
+      - Payer
+      description: The pay token grants access to exactly one invoice and nothing else.
+      parameters:
+      - $ref: '#/components/parameters/payToken'
+      security:
+      - payLink: []
+      responses:
+        '200':
+          description: Invoice summary for the payer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayerInvoice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - payer
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /v1/pay/{payToken}/checkout:
+    post:
+      summary: Payer starts checkout
+      operationId: startCheckout
+      tags:
+      - Payer
+      description: Amount and currency come from the stored invoice; the request carries none.
+      parameters:
+      - $ref: '#/components/parameters/payToken'
+      security:
+      - payLink: []
+      responses:
+        '200':
+          description: Redirect URL to the provider-hosted checkout
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - payer
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: payment.checkout_started
+  /v1/pay/{payToken}/pdf:
+    get:
+      summary: Payer downloads the invoice PDF
+      operationId: getPayerPdf
+      tags:
+      - Payer
+      parameters:
+      - $ref: '#/components/parameters/payToken'
+      security:
+      - payLink: []
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - payer
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /v1/webhooks/payments:
+    post:
+      summary: Payment provider notifies a payment result
+      operationId: paymentWebhook
+      tags:
+      - Payment provider
+      description: Signature checked in constant time over the raw body; timestamp within 5 minutes; processed once per event
+        ID; amount and currency must match the checkout session. See ADR-001.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderEvent'
+      security:
+      - providerSignature: []
+      responses:
+        '204':
+          description: Processed, or a duplicate already processed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - payment-provider
+      x-rate-limit-class: webhook-in
+      x-security-impact: true
+      x-audit-event: payment.provider_event
+  /v1/orgs/{orgId}/webhook-endpoints:
+    get:
+      summary: List webhook endpoints
+      operationId: listWebhookEndpoints
+      tags:
+      - Webhooks
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebhookEndpoint'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+    post:
+      summary: Register a webhook endpoint
+      operationId: createWebhookEndpoint
+      tags:
+      - Webhooks
+      description: HTTPS only. Every delivery resolves the host again and refuses private, loopback, link-local and metadata
+        addresses; redirects are never followed.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointCreate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Registered; signing secret shown once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: webhook.endpoint_created
+  /v1/orgs/{orgId}/webhook-endpoints/{endpointId}:
+    delete:
+      summary: Delete a webhook endpoint
+      operationId: deleteWebhookEndpoint
+      tags:
+      - Webhooks
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/endpointId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: webhook.endpoint_deleted
+  /v1/orgs/{orgId}/reminder-settings:
+    get:
+      summary: Get reminder schedule
+      operationId: getReminderSettings
+      tags:
+      - Reminders
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: false
+    put:
+      summary: Set reminder schedule
+      operationId: putReminderSettings
+      tags:
+      - Reminders
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReminderSettings'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: reminders.settings_changed
+  /v1/orgs/{orgId}/invoices/{invoiceId}/reminders:
+    post:
+      summary: Send a reminder now
+      operationId: sendReminder
+      tags:
+      - Reminders
+      description: Counts against the organization's daily SMS limit. Rate limited per organization, not per IP.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReminderRequest'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '202':
+          description: Queued
+        '409':
+          description: Daily SMS limit reached
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: costly
+      x-security-impact: true
+      x-api-key-scopes:
+      - invoices:write
+      x-audit-event: reminder.sent
+  /v1/orgs/{orgId}/reports:
+    get:
+      summary: List saved reports
+      operationId: listReports
+      tags:
+      - Reports
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: false
+    post:
+      summary: Create a saved report
+      operationId: createReport
+      tags:
+      - Reports
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: report.created
+  /v1/orgs/{orgId}/reports/{reportId}:
+    patch:
+      summary: Update a saved report
+      operationId: updateReport
+      tags:
+      - Reports
+      description: Validated exactly as on create.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/reportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportWrite'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: report.updated
+    delete:
+      summary: Delete a saved report
+      operationId: deleteReport
+      tags:
+      - Reports
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/reportId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      x-rate-limit-class: standard
+      x-security-impact: false
+      x-audit-event: report.deleted
+  /v1/orgs/{orgId}/reports/{reportId}/latest:
+    get:
+      summary: Download the latest report output (CSV)
+      operationId: getReportOutput
+      tags:
+      - Reports
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/reportId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: CSV; cells starting with = + - @ tab or CR are prefixed with a single quote
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /v1/orgs/{orgId}/api-keys:
+    get:
+      summary: List API keys (prefix and metadata only)
+      operationId: listApiKeys
+      tags:
+      - Public API
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      responses:
+        '200':
+          description: Keys
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+    post:
+      summary: Create an API key
+      operationId: createApiKey
+      tags:
+      - Public API
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApiKeyCreate'
+      security:
+      - session: []
+      responses:
+        '201':
+          description: Key created; full key shown once
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiKeyCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: api_key.created
+  /v1/orgs/{orgId}/api-keys/{keyId}:
+    delete:
+      summary: Revoke an API key
+      operationId: revokeApiKey
+      tags:
+      - Public API
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/keyId'
+      security:
+      - session: []
+      responses:
+        '204':
+          description: Revoked; tokens issued from it stop working within 5 minutes
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: api_key.revoked
+  /v1/oauth/token:
+    post:
+      summary: Exchange an API key for a short-lived access token
+      operationId: issueToken
+      tags:
+      - Public API
+      description: Issued scope = requested scopes intersected with the key's scopes; a request for a scope the key lacks
+        is rejected, not widened. Token lifetime 15 minutes, audience duebird-api.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      security:
+      - apiKey: []
+      responses:
+        '200':
+          description: Access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - api-key
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: api_key.token_issued
+  /v1/orgs/{orgId}/exports:
+    post:
+      summary: Start a data export
+      operationId: createExport
+      tags:
+      - Public API
+      description: Viewers need MFA enrolled (RA-002).
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportCreate'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '202':
+          description: Export job started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: expensive
+      x-security-impact: true
+      x-api-key-scopes:
+      - exports:create
+      x-audit-event: export.started
+  /v1/orgs/{orgId}/exports/{exportId}:
+    get:
+      summary: Get export status and download link
+      operationId: getExport
+      tags:
+      - Public API
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/exportId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Export job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - exports:create
+  /v1/orgs/{orgId}/account:
+    get:
+      summary: Get plan and account credit
+      operationId: getAccount
+      tags:
+      - Plan and referrals
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Plan and credit balance
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: false
+  /v1/orgs/{orgId}/referrals:
+    get:
+      summary: Get referral link and earned credit
+      operationId: getReferrals
+      tags:
+      - Plan and referrals
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Referral summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferralSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - owner
+      x-rate-limit-class: standard
+      x-security-impact: true
+  /internal/admin/orgs:
+    get:
+      summary: 'Staff: search organizations'
+      operationId: adminSearchOrgs
+      tags:
+      - Admin
+      description: Staff role is checked in the application on every request, independent of network routing.
+      parameters:
+      - $ref: '#/components/parameters/q'
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Organizations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: admin.org_search
+  /internal/admin/orgs/{orgId}:
+    get:
+      summary: 'Staff: view organization details'
+      operationId: adminGetOrg
+      tags:
+      - Admin
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: admin.org_viewed
+  /internal/admin/orgs/{orgId}/impersonate:
+    post:
+      summary: 'Staff: view the product as a user'
+      operationId: adminImpersonate
+      tags:
+      - Admin
+      description: Reason required; 30-minute limit; every action records the staff member as actor and the user as subject;
+        visible in the organization's audit log; money actions blocked while impersonating.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImpersonationStart'
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Impersonation session started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImpersonationSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - staff
+      x-rate-limit-class: sensitive
+      x-security-impact: true
+      x-audit-event: admin.impersonation_started
+  /internal/admin/impersonation:
+    delete:
+      summary: 'Staff: end impersonation'
+      operationId: adminEndImpersonation
+      tags:
+      - Admin
+      security:
+      - staffSession: []
+      responses:
+        '204':
+          description: Ended
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: admin.impersonation_ended
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-duebird_session
+      description: Web app session. Secure, HttpOnly, SameSite=Lax.
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token from /v1/oauth/token. RS256 only; aud=duebird-api; 15 minutes.
+    apiKey:
+      type: http
+      scheme: basic
+      description: API key as the client secret, used only at /v1/oauth/token.
+    staffSession:
+      type: apiKey
+      in: cookie
+      name: __Host-duebird_staff
+      description: Staff session from the staff Keycloak realm with MFA.
+    payLink:
+      type: apiKey
+      in: header
+      name: X-Pay-Token
+      description: 'Documentation only: the pay token travels in the path.'
+    providerSignature:
+      type: apiKey
+      in: header
+      name: Provider-Signature
+      description: HMAC-SHA256 over timestamp and raw body.
+  parameters:
+    orgId:
+      name: orgId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Caller must be a member of this organization; otherwise 404.
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    customerId:
+      name: customerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    invoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    attachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    paymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    endpointId:
+      name: endpointId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    reportId:
+      name: reportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    keyId:
+      name: keyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    exportId:
+      name: exportId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    domainId:
+      name: domainId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    sessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    payToken:
+      name: payToken
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 43
+        maxLength: 64
+      description: At least 128 bits from a CSPRNG; maps to exactly one invoice.
+    cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 200
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    q:
+      name: q
+      in: query
+      schema:
+        type: string
+        maxLength: 100
+    invoiceStatus:
+      name: status
+      in: query
+      schema:
+        type: string
+        enum:
+        - draft
+        - sent
+        - partially_paid
+        - paid
+        - void
+    invoiceSort:
+      name: sort
+      in: query
+      schema:
+        type: string
+        enum:
+        - dueDate
+        - -dueDate
+        - total
+        - -total
+        - createdAt
+        - -createdAt
+    expand:
+      name: expand
+      in: query
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 2
+        items:
+          type: string
+          enum:
+          - customer
+          - createdBy
+      description: Expanded objects use their public schemas only (createdBy -> PublicUser).
+    idempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 64
+      description: Repeating a request with the same key returns the first result.
+  schemas:
+    Role:
+      type: string
+      enum:
+      - owner
+      - accountant
+      - viewer
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        requestId:
+          type: string
+      description: Generic message only; no stack traces, SQL, hostnames or internal IDs.
+    SignupRequest:
+      type: object
+      required:
+      - email
+      - organizationName
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        organizationName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        referralCode:
+          type: string
+          pattern: ^[A-Za-z0-9]{8,16}$
+    Organization:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type: string
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        logoUrl:
+          type: string
+          format: uri
+          description: Served by Duebird, not user-supplied
+        createdAt:
+          type: string
+          format: date-time
+    OrganizationUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        address:
+          type: string
+          maxLength: 500
+    Me:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/PublicUser'
+        email:
+          type: string
+        mfaEnrolled:
+          type: boolean
+        memberships:
+          type: array
+          items:
+            type: object
+            properties:
+              orgId:
+                type: string
+                format: uuid
+              orgName:
+                type: string
+              role:
+                $ref: '#/components/schemas/Role'
+    PublicUser:
+      type: object
+      additionalProperties: false
+      description: The only user shape ever returned for other people, including in expand.
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user:
+          $ref: '#/components/schemas/PublicUser'
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        mfaEnrolled:
+          type: boolean
+        joinedAt:
+          type: string
+          format: date-time
+    InviteCreate:
+      type: object
+      required:
+      - email
+      - role
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        role:
+          $ref: '#/components/schemas/Role'
+    Invite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        expiresAt:
+          type: string
+          format: date-time
+    AuditEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        at:
+          type: string
+          format: date-time
+        event:
+          type: string
+        actor:
+          $ref: '#/components/schemas/PublicUser'
+        onBehalfOf:
+          oneOf:
+          - $ref: '#/components/schemas/PublicUser'
+          - type: 'null'
+          description: Set when staff acted while impersonating this user
+        target:
+          type: string
+        ip:
+          type: string
+    Session:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+        userAgent:
+          type: string
+        current:
+          type: boolean
+    SsoConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        issuer:
+          type: string
+          format: uri
+        clientId:
+          type: string
+        enforced:
+          type: boolean
+        verifiedDomains:
+          type: array
+          items:
+            type: string
+      description: Client secret is write-only and never returned.
+    SsoConfigUpdate:
+      type: object
+      required:
+      - issuer
+      - clientId
+      - clientSecret
+      additionalProperties: false
+      properties:
+        issuer:
+          type: string
+          format: uri
+          pattern: ^https://
+        clientId:
+          type: string
+          maxLength: 200
+        clientSecret:
+          type: string
+          maxLength: 500
+          writeOnly: true
+        enforced:
+          type: boolean
+    SsoDomain:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        domain:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - verified
+        txtRecord:
+          type: string
+    CustomerWrite:
+      type: object
+      required:
+      - name
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        phone:
+          type: string
+          pattern: ^\+[1-9][0-9]{6,14}$
+        address:
+          type: string
+          maxLength: 500
+        taxId:
+          type: string
+          maxLength: 40
+    Customer:
+      allOf:
+      - $ref: '#/components/schemas/CustomerWrite'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          creditBalance:
+            type: integer
+            minimum: 0
+            maximum: 100000000000
+            description: Amount in minor units (cents). Never a float.
+          createdAt:
+            type: string
+            format: date-time
+    LineItem:
+      type: object
+      required:
+      - description
+      - quantity
+      - unitAmount
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          minLength: 1
+          maxLength: 300
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        unitAmount:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+    InvoiceWrite:
+      type: object
+      required:
+      - customerId
+      - lineItems
+      - dueDate
+      additionalProperties: false
+      description: Writable fields only. Status, totals, tax and payment fields are server-set.
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        dueDate:
+          type: string
+          format: date
+        notes:
+          type: string
+          maxLength: 2000
+        lineItems:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/LineItem'
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        customerId:
+          type: string
+          format: uuid
+        customer:
+          oneOf:
+          - $ref: '#/components/schemas/Customer'
+          - type: 'null'
+          description: Only with expand=customer
+        createdBy:
+          oneOf:
+          - $ref: '#/components/schemas/PublicUser'
+          - type: string
+            format: uuid
+          description: PublicUser only with expand=createdBy
+        status:
+          type: string
+          enum:
+          - draft
+          - sent
+          - partially_paid
+          - paid
+          - void
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        subtotal:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        tax:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        total:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        amountPaid:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        amountCredited:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        amountDue:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        dueDate:
+          type: string
+          format: date
+        notes:
+          type: string
+        lineItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItem'
+        createdAt:
+          type: string
+          format: date-time
+    BulkRequest:
+      type: object
+      required:
+      - action
+      - invoiceIds
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum:
+          - send
+          - void
+          - remind
+        invoiceIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    BulkResult:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              invoiceId:
+                type: string
+                format: uuid
+              outcome:
+                type: string
+                enum:
+                - done
+                - not_found
+                - rejected
+    Attachment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        fileName:
+          type: string
+          description: Display only, sanitised
+        contentType:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - application/pdf
+        size:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        amountRefunded:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        status:
+          type: string
+          enum:
+          - pending
+          - succeeded
+          - failed
+          - refunded
+          - partially_refunded
+        cardBrand:
+          type: string
+        cardLast4:
+          type: string
+          pattern: ^[0-9]{4}$
+        createdAt:
+          type: string
+          format: date-time
+    RefundCreate:
+      type: object
+      required:
+      - amount
+      - reason
+      additionalProperties: false
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+    Refund:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        status:
+          type: string
+          enum:
+          - pending
+          - succeeded
+          - failed
+        createdAt:
+          type: string
+          format: date-time
+    CreditNoteCreate:
+      type: object
+      required:
+      - amount
+      - reason
+      additionalProperties: false
+      properties:
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+    CreditNote:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        invoiceId:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        createdAt:
+          type: string
+          format: date-time
+    PayerInvoice:
+      type: object
+      description: 'Payer view: no internal IDs, no other invoices.'
+      properties:
+        number:
+          type: string
+        organizationName:
+          type: string
+        amountDue:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        dueDate:
+          type: string
+          format: date
+        lineItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineItem'
+        status:
+          type: string
+    CheckoutSession:
+      type: object
+      properties:
+        redirectUrl:
+          type: string
+          format: uri
+    ProviderEvent:
+      type: object
+      required:
+      - id
+      - type
+      - created
+      - data
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+          - payment.succeeded
+          - payment.failed
+          - refund.succeeded
+          - refund.failed
+        created:
+          type: integer
+        data:
+          type: object
+    WebhookEndpointCreate:
+      type: object
+      required:
+      - url
+      - events
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 2000
+        events:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - invoice.sent
+            - invoice.paid
+            - invoice.voided
+            - payment.refunded
+            - credit_note.issued
+    WebhookEndpoint:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+    WebhookEndpointCreated:
+      allOf:
+      - $ref: '#/components/schemas/WebhookEndpoint'
+      - type: object
+        properties:
+          signingSecret:
+            type: string
+            description: Shown once
+    ReminderSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        daysAfterDue:
+          type: array
+          maxItems: 5
+          items:
+            type: integer
+            minimum: 1
+            maximum: 90
+        channels:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - email
+            - sms
+    ReminderRequest:
+      type: object
+      required:
+      - channels
+      additionalProperties: false
+      properties:
+        channels:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - email
+            - sms
+        extraRecipients:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          description: Additional phone numbers or emails at the customer, at most 3
+          items:
+            type: string
+            maxLength: 254
+    ReportWrite:
+      type: object
+      required:
+      - name
+      - columns
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+            - invoice_number
+            - customer_name
+            - status
+            - issue_date
+            - due_date
+            - total
+            - amount_paid
+            - amount_due
+            - currency
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            status:
+              type: array
+              items:
+                type: string
+                enum:
+                - draft
+                - sent
+                - partially_paid
+                - paid
+                - void
+            dueFrom:
+              type: string
+              format: date
+            dueTo:
+              type: string
+              format: date
+    Report:
+      allOf:
+      - $ref: '#/components/schemas/ReportWrite'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          lastRunAt:
+            oneOf:
+            - type: string
+              format: date-time
+            - type: 'null'
+    ApiKeyCreate:
+      type: object
+      required:
+      - name
+      - scopes
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 80
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Scope'
+        expiresInDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+    Scope:
+      type: string
+      enum:
+      - customers:read
+      - customers:write
+      - invoices:read
+      - invoices:write
+      - payments:read
+      - refunds:write
+      - attachments:read
+      - attachments:write
+      - exports:create
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        prefix:
+          type: string
+          description: e.g. dbk_live_ab12
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        createdBy:
+          $ref: '#/components/schemas/PublicUser'
+        lastUsedAt:
+          oneOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+        expiresAt:
+          type: string
+          format: date-time
+    ApiKeyCreated:
+      allOf:
+      - $ref: '#/components/schemas/ApiKey'
+      - type: object
+        properties:
+          key:
+            type: string
+            description: Shown once; stored only as a hash
+    TokenRequest:
+      type: object
+      required:
+      - grant_type
+      properties:
+        grant_type:
+          type: string
+          enum:
+          - client_credentials
+        scope:
+          type: string
+          description: Space-separated subset of the key's scopes
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          enum:
+          - Bearer
+        expires_in:
+          type: integer
+          maximum: 900
+        scope:
+          type: string
+    ExportCreate:
+      type: object
+      required:
+      - dataset
+      additionalProperties: false
+      properties:
+        dataset:
+          type: string
+          enum:
+          - invoices
+          - customers
+          - payments
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+    ExportJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - done
+          - failed
+        downloadUrl:
+          type: string
+          format: uri
+          description: Pre-signed, single organization, expires after 15 minutes
+    Account:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum:
+          - starter
+          - business
+        monthlyPrice:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        creditBalance:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+        nextRenewal:
+          type: string
+          format: date
+    ReferralSummary:
+      type: object
+      properties:
+        referralLink:
+          type: string
+          format: uri
+        referredOrganizations:
+          type: integer
+        creditEarned:
+          type: integer
+          minimum: 0
+          maximum: 100000000000
+          description: Amount in minor units (cents). Never a float.
+    ImpersonationStart:
+      type: object
+      required:
+      - userId
+      - reason
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+    ImpersonationSession:
+      type: object
+      properties:
+        expiresAt:
+          type: string
+          format: date-time
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Not signed in
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found, or not visible to the caller
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limited
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
