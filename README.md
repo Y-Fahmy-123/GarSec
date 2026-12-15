@@ -1,5 +1,7 @@
-# Duebird
+# GarSec — Duebird edition
 
+> **GarSec** takes its name from the *garboard*: the first plank fastened to a ship's keel, which every other plank is built on. The project's idea is the same: security laid in at the first step of building software, with everything after it resting on that.
+>
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
 **Status:** P1 Requirements complete. This repository is private until the v1.0 release.
