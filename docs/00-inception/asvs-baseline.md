@@ -23,6 +23,8 @@ Duebird targets **Level 2**: it moves money and stores businesses' financial rec
 
 The full list, with every Level 1 and 2 requirement, its status, the reason, and how it will be verified, is in [`asvs-l2-baseline.csv`](asvs-l2-baseline.csv).
 
+**Licence of the CSV:** it contains requirement text from OWASP ASVS 5.0.0 (https://github.com/OWASP/ASVS), which is licensed CC BY-SA 4.0, so the CSV is shared under CC BY-SA 4.0 as well.
+
 | Status | Meaning | Count |
 |---|---|---|
 | Applicable | Duebird's own code or configuration must meet it | 197 |
