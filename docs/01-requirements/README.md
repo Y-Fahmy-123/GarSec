@@ -2,6 +2,9 @@
 
 Turning the v1.0 scope into stories, abuse cases, security criteria, and an API contract, before design starts.
 
+Note:
+In a real company you wouldn't write all of this alone. The product manager writes the stories, a tech lead writes the API contract, and AppSec adds abuse cases and security criteria and reviews the contract. On GarSec you play every role, but do the work in the same order and with the same hats on.
+
 | Document | What it holds |
 |---|---|
 | [`user-stories.md`](user-stories.md) | 34 stories in 16 epics, 56 abuse cases, 75 security criteria |
