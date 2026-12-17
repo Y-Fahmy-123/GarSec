@@ -4,7 +4,7 @@
 >
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
-**Status:** P1 Requirements complete. This repository is private until the v1.0 release.
+**Status:** P2 Architecture and threat modeling in progress. This repository is private until the v1.0 release.
 
 ## What this project is
 
@@ -17,6 +17,8 @@ One person playing a small company's tech lead and AppSec engineer, building a r
 | `docs/00-inception/` | Vision, data classification, ADRs, ASVS baseline, bug bar, risk acceptance policy, security Definition of Done |
 | `docs/01-requirements/` | User stories with abuse cases and security criteria, sensitive flows, vendor and privacy reviews, API contract review |
 | `api/openapi.yaml` | The API contract, written before the code |
+| `docs/02-design/` | Architecture, data model, and the P2 threat modeling work |
+| `docs/adr/` | Architecture decision records |
 | `docs/personas/` | Briefs for the simulated colleagues the AppSec engineer works with |
 | `docs/meetings/` | Notes from decisions made with those colleagues |
 | `security/` | Risk register and, later, threat models and findings |
@@ -27,7 +29,7 @@ One person playing a small company's tech lead and AppSec engineer, building a r
 |---|---|
 | P0 Inception and planning | Done |
 | P1 Requirements | Done |
-| P2 Architecture and threat modeling | Next |
+| P2 Architecture and threat modeling | In progress |
 | P3 Platform and pipeline | |
 | P4 Implementation | |
 | P5 Verification | |

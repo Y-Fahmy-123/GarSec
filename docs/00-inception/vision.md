@@ -83,4 +83,4 @@ Later versions (1.1, 1.2, …) are planned after launch, when the product is enh
 ## Related documents
 
 - `data-classification.md` — data types, sensitivity, and crown jewels
-- `adr/ADR-001-no-card-data.md` — why Duebird never handles card data
+- `../adr/ADR-001-no-card-data.md` — why Duebird never handles card data

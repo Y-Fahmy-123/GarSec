@@ -1,0 +1,20 @@
+# P2 — Architecture and threat modeling
+
+The system gets its shape, then AppSec attacks that shape on paper before any code exists.
+
+| # | Step | Who | Status |
+|---|---|---|---|
+| 1 | Architecture, data model, and ADRs drafted by the tech lead | Tech lead | Done, in review |
+| 2 | AppSec review of the architecture; design meeting with the tech lead | AppSec | Next |
+| 3 | Spikes for the ADRs that survive review | Developers (Claude Code) | |
+| 4 | Data flow diagrams: level 0 and five level-1 diagrams (identity, tenant data plane, worker and queue, money, staff) | AppSec | |
+| 5 | STRIDE per element with a coverage ledger | AppSec | |
+| 6 | Attack trees for money flows and referral abuse | AppSec | |
+| 7 | Ranking, decisions, new security requirements, risk register | AppSec, with approvers | |
+| 8 | Independent review of the threat model and reconciliation | Reviewer | |
+| 9 | Security test plan | AppSec | |
+
+| Document | What it holds |
+|---|---|
+| [`architecture.md`](architecture.md) | Context and container diagrams, data model, database roles, request path |
+| [`../adr/`](../adr/) | Architecture decision records ADR-001 to ADR-009 |
