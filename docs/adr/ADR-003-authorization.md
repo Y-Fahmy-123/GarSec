@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | Proposed |
-| Date | 2026-12-17 |
+| Status | Accepted |
+| Date | 2026-12-17, revised 2026-12-22 |
 | Author | Tech lead |
-| Reviewers | AppSec |
+| Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
 ## Context
 
@@ -13,11 +13,13 @@ Duebird has three tenant roles, staff, payers, and API keys with scopes, across 
 
 ## Decision
 
-- **Policies are written in Rego and evaluated by Open Policy Agent (OPA)**, running as its own container next to the API.
+- **Policies are written in Rego and evaluated by Open Policy Agent (OPA)**, running next to the API and reached over a local socket that only the API can use.
 - **An Express middleware** runs after authentication and membership lookup, and sends OPA `{subject: {userId, role, scopes}, action: operationId, resource: {orgId, type, ownerId}}`. OPA answers allow or deny.
 - **Policies are generated from `x-roles` and `x-api-key-scopes`** in the OpenAPI contract, plus hand-written rules for special cases (last owner can't be demoted, viewers without MFA can't export).
-- **Latency:** the middleware calls OPA over HTTP with a 50 ms timeout. Decisions are cached in process for 30 seconds per subject and action.
-- **Availability:** if OPA is unreachable or times out, the middleware allows the request and logs a warning, so a policy-engine hiccup doesn't take the whole product down for customers. OPA runs as two replicas to keep this rare.
+- **Latency:** the timeout is 250 ms. Decisions are not cached in v1.0. If a cache is added later, its key is the full input document, and money, role, key and export operations are never cached.
+- **Failure:** on a timeout, an error or an unreadable answer, the request is **denied** with 503 and an alert is raised.
+- **Default deny:** `default allow := false`. CI fails if a served route is missing from the contract or has no `x-roles`.
+- **Protecting OPA:** policies come from a read-only bundle built in CI, and OPA's own authorization lets callers query decisions only.
 - **Policy tests** run in CI with `opa test`.
 
 ## Alternatives considered
@@ -31,5 +33,11 @@ Duebird has three tenant roles, staff, payers, and API keys with scopes, across 
 ## Consequences
 
 - All authorization rules are in one directory, reviewable and testable.
-- One extra network hop per request, mitigated by caching.
-- The product stays up when OPA has problems.
+- One local call per request.
+- If OPA is down, the API answers 503 until it recovers. We accept an outage over skipped checks.
+
+## Changed after review
+
+- Fails closed; timeout raised from 50 to 250 ms and OPA moved to a local socket, so it doesn't cause outages (003-F1).
+- Decision cache removed (003-F2).
+- OPA's own access, default deny and the route check added (003-F3, F4).

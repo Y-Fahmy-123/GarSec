@@ -2370,8 +2370,9 @@ paths:
       operationId: adminImpersonate
       tags:
       - Admin
-      description: Reason required; 30-minute limit; every action records the staff member as actor and the user as subject;
-        visible in the organization's audit log; money actions blocked while impersonating.
+      description: 'Reason required; 30-minute limit; every action records the staff member as actor and the user as subject;
+        visible in the organization''s audit log. Read-only: every state-changing operation is refused. Covers this organization
+        only; staff accounts can''t be targets.'
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
