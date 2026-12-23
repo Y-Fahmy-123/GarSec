@@ -1,0 +1,30 @@
+1  sandbox with Docker's default seccomp profile: Chromium sandboxing failed!
+1  user: pwuser, privileged: false caps added [] dropped [ALL]
+
+C2 CONTROL hostile HTML, normal network:
+hostile.html: 10 KB PDF in 0.1s
+      1  /img
+      1 HIT /css
+      1 HIT /fetch
+      1 HIT /iframe
+      1 HIT /redirect
+      1 HIT /redirected
+      1 HIT /refresh
+      1 HITHIT /background
+2  hostile HTML, real setup:
+hostile.html: 7 KB PDF in 0.1s
+   new canary hits: 0
+2  even without request blocking, can the container reach anything?
+   canary:80 -> bash: line 1: canary: Temporary failure in name resolution [exit 1]
+   169.254.169.254:80 -> bash: connect: Network is unreachable [exit 1]
+   1.1.1.1:443 -> bash: connect: Network is unreachable [exit 1]
+
+4  invoice.html: 63 KB PDF in 0.1s
+4  invoice.html: 63 KB PDF in 0.1s
+4  invoice.html: 63 KB PDF in 0.1s
+1  page processes compared with the container's own namespaces:
+      5    page process: user namespace separate, network namespace separate
+4  peak memory: 197 MB
+5  endless page, scripts on (unsafe renderer): endless.html: refused (TimeoutError) after 15.0s
+5  next invoice there still renders: invoice.html: 63 KB PDF in 0.1s
+5  endless page, real setup: endless.html: 7 KB PDF in 0.1s

@@ -1,0 +1,33 @@
+x-renderer: &renderer
+  build: { context: renderer, network: host }
+  read_only: true
+  tmpfs: ["/tmp:size=256m", "/home/pwuser:size=64m,uid=1001,gid=1001"]
+  cap_drop: [ALL]
+  mem_limit: 700m
+  pids_limit: 200
+  shm_size: 128m
+services:
+  renderer:
+    <<: *renderer
+    security_opt: ["no-new-privileges:true", "seccomp:./seccomp.json"]
+    networks: [render]
+  renderer-default-seccomp:     # shows why the extra profile is needed
+    <<: *renderer
+    security_opt: ["no-new-privileges:true"]
+    networks: [render]
+  renderer-unsafe:              # CONTROL: normal network, scripts on, requests allowed
+    <<: *renderer
+    environment: { SAFE: "0" }
+    security_opt: ["no-new-privileges:true", "seccomp:./seccomp.json"]
+    networks: [open]
+  canary:
+    image: python:3.12-slim
+    volumes: ["./canary/server.py:/server.py:ro"]
+    command: ["python", "-u", "/server.py"]
+    networks: [open]
+  caller:
+    build: { context: caller, network: host }
+    networks: [render, open]
+networks:
+  render: { internal: true }
+  open: {}
