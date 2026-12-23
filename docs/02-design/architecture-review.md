@@ -5,8 +5,8 @@
 | Version | 1.0 |
 | Reviewer | AppSec |
 | Reviewed | [`architecture.md`](architecture.md) v0.9 and [ADR-002 to ADR-009](../adr/), all Proposed |
-| Status | **Review complete; design meeting with the tech lead pending** |
-| Last updated | 2026-12-21 |
+| Status | Review complete. Outcomes, including where AppSec changed its position, are in the [meeting notes](../meetings/2026-12-22-p2-design-review.md) |
+| Last updated | 2026-12-22 |
 
 > **Practising?** This is a worked answer. Review the ADRs yourself first, then compare.
 
@@ -219,6 +219,8 @@ The review checks the design against the criteria, but it also showed where the 
 | NEW-4 | Every background job can run twice without repeating its effect. | 004-F2 |
 
 SC-ADM-3.2 also needs rewording: it tells the worker to look up tokens that SC-AUTH-2.1 stores only as hashes (004-F4).
+
+> This is the review as written before the meeting. It isn't updated afterwards; the ADRs hold the current design.
 
 ## Next
 

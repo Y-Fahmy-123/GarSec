@@ -36,6 +36,22 @@ Accepted risks, under [`docs/00-inception/risk-acceptance-policy.md`](../docs/00
 | Expires on | 2027-03-15 |
 | Status | Active |
 
+### RA-003 — Uploaded files aren't scanned for malware
+
+| Field | Value |
+|---|---|
+| Finding or requirement | ASVS V5.4.3; architecture review 007-F4; AB-58 |
+| Severity | Medium (CVSS v4 6.3, `CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:A/VC:N/VI:N/VA:N/SC:H/SI:H/SA:H`). The attacker needs an account that can upload to the same organization, and the victim has to download and open the file. |
+| Description | An owner or accountant, or someone using their account, uploads an infected PDF or image as a receipt. A colleague downloads and opens it on their own computer. |
+| Reason for accepting | A scanner needs over 1 GB of memory, too much for the single 16 GB machine v1.0 runs on. |
+| Compensating controls | Only JPEG, PNG and PDF are accepted, checked by content (SC-ATT-1.1). Files are always downloaded, never opened inside Duebird (SC-ATT-1.3). Only members of the same organization can reach them. |
+| Owner | Tech lead |
+| Approved by | Engineering manager |
+| AppSec recommendation | Accept with conditions: scanning is added before any deployment beyond a single machine |
+| Accepted on | 2026-12-22 |
+| Expires on | 2027-03-22 (90-day maximum for Medium) |
+| Status | Active |
+
 ## Closed
 
 None yet.

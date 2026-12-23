@@ -1,11 +1,11 @@
-# ADR-006: Headless Chromium in the worker for PDFs
+# ADR-006: Headless Chromium in its own container for PDFs
 
 | | |
 |---|---|
-| Status | Proposed |
-| Date | 2026-12-17 |
+| Status | Proposed; accepted once [spike 3](../02-design/spikes.md) passes |
+| Date | 2026-12-17, revised 2026-12-22 |
 | Author | Tech lead |
-| Reviewers | AppSec |
+| Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
 ## Context
 
@@ -13,23 +13,31 @@ Invoices need to look exactly like the web preview, with the organization's logo
 
 ## Decision
 
-- **Playwright with headless Chromium**, inside the worker container, renders invoice HTML to PDF.
+- **Playwright with headless Chromium, in its own `renderer` container,** turns invoice HTML into a PDF. The worker sends HTML and gets bytes back.
+- **The renderer holds nothing worth stealing:** no secrets, no database or Redis access, no outbound network, non-root, read-only filesystem, and Chromium's sandbox switched on (Playwright leaves it off by default).
 - **Templates** are Jinja2 with autoescaping on.
-- **Tax** is fetched from the tax provider through the safe HTTP client (ADR-009) before rendering, and the response fields are passed into the template.
+- **Tax** is fetched from the tax provider through the safe HTTP client (ADR-009) before rendering, validated against the schema in `vendor-reviews.md`, and only then passed into the template. An invalid response holds the invoice in draft.
+- **Jinja2's `safe` filter is banned** by a CI rule.
 - **JavaScript is disabled** in the rendering page.
-- **Assets** (logo, fonts) are loaded from MinIO by URL.
-- One Chromium instance per worker process, reused across jobs and restarted every 100 renders.
+- **Assets** (logo, fonts) are embedded in the HTML as data URIs, and every request the page makes is aborted.
+- One Chromium instance, with a new browser context per document and a 15-second limit per render.
 
 ## Alternatives considered
 
 | Option | Why not |
 |---|---|
 | WeasyPrint | No browser engine to attack, but weaker CSS support |
-| A separate rendering service | Better isolation, but another container to build and run on a 16 GB laptop |
+| Rendering inside the worker | A browser bug would run next to the database password and vendor keys |
 | Rendering in the API | Blocks API requests; Node would need its own Chromium |
 
 ## Consequences
 
 - PDFs match the web preview.
-- Chromium adds about 300 MB to the worker image.
-- Rendering shares the worker container, its network, and its credentials.
+- One more container. Chromium's memory moves there from the worker rather than adding to it.
+- A compromised renderer reaches one document at a time and nothing else.
+
+## Changed after review
+
+- Chromium moved to its own container (006-F1).
+- No network requests from the page (006-F2).
+- Tax data validated (006-F3); fresh context and time limit per render (006-F4).
