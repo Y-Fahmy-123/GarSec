@@ -1,0 +1,13 @@
+C2 CONTROL BYPASSRLS, no filter, org 7 set: 1000 organizations visible
+2  worker role, no filter, org 7 set: [7] visible
+2  worker role writes a row for org 8 while set to org 7: refused: new row violates row-level security policy for table "invoices"
+1  one cross-tenant statement: 0 rows in 0.00s
+1  one transaction per organization, 1,000 organizations: 100000 rows in 1.79s (slowest organization 0.07s)
+4  no organization ever set, fresh connection: ERROR: unrecognized configuration parameter "app.current_org"
+3  after a SET LOCAL request for org 7, the next request with none set sees: ERROR: invalid input syntax for type bigint: ""
+2  API query without a filter, org 7: ["7"]
+C3 CONTROL plain SET, the next request with none set sees: ["7"]
+3  after RESET on release: ERROR: invalid input syntax for type bigint: ""
+5  lookup function: [{"org_id":"403","invoice_id":"42"}]
+5  direct read, no organization: ERROR: invalid input syntax for type bigint: ""
+   API transaction with the organization set, median 0.5 ms, 95th percentile 1.5 ms

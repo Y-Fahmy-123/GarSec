@@ -1,0 +1,11 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_PASSWORD: spike-admin-pw, POSTGRES_DB: duebird }
+    volumes: ["./schema.sql:/docker-entrypoint-initdb.d/1.sql:ro"]
+  api:
+    build: { context: api, network: host }
+    command: ["sleep", "infinity"]
+  worker:
+    build: { context: worker, network: host }
+    command: ["sleep", "infinity"]
