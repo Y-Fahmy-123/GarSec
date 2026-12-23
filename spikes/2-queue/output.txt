@@ -1,0 +1,54 @@
+## CONTROLS (each attack must work here)
+C3 pickle, worker accepting it:
+uid=1000(app) gid=1000(app) groups=1000(app)
+C5 Redis with no password:
+maxmemory 0 
+C6 crash, no idempotency key:
+"unsafe": {"calls": 2, "paid": 2}  (redelivered after 102s)
+
+## CRITERIA
+1a job runs:
+{"status": "SUCCESS", "result": "python got: hello from Node", "traceback": null, "children": [], "date_done": "2026-12-23T19:48:18.841078+00:00", "task_id": "83303c87-ce25-48b5-896e-d2d1e1e44d86"}
+1b retries:
+{"status": "RETRY", "result": null, "tra
+succeeded after 2 retries
+1c delay: 6s  {"status": "SUCCESS", "result": "python got: delayed 5s", "traceback": null, "children": [], "date_done": "2026-12-23T19:48:29.802404+00:00", "task_id": "6c7ee229-e117-4519-a7c4-766a918ddb54"}
+2  publisher lines: 41; dependencies: redis
+3  pickle refused:
+not executed
+worker-1  | [2026-12-23 19:48:30,509: ERROR/MainProcess] Received invalid task message: Refusing to deserialize untrusted content of type pickle (application/x-python-serialize)
+4  bad arguments:
+{"status": "FAILURE", "result": {"exc_type": "ValidationError", "exc_message": [], "exc_module": "pydantic_core._pydantic_core"}, "traceback": "Traceback (most recent call last):\n  File \"/usr/local/lib/python3.12/site-packages/c
+5  no password:   NOAUTH Authentication required.
+5  api: CONFIG GET * -> NOPERM User api has no permissions to run the 'config|get' command
+5  api: FLUSHALL -> NOPERM User api has no permissions to run the 'flushall' command
+5  api: KEYS * -> NOPERM User api has no permissions to run the 'keys' command
+5  api: GET celery-task-meta-x -> NOPERM User api has no permissions to run the 'get' command
+5  api: LRANGE celery 0 -1 -> NOPERM User api has no permissions to run the 'lrange' command
+5  api: LPUSH other x -> NOPERM No permissions to access a key
+5  worker: CONFIG GET * -> NOPERM User worker has no permissions to run the 'config|get' command
+5  worker: FLUSHALL -> NOPERM User worker has no permissions to run the 'flushall' command
+5  worker: KEYS * -> NOPERM User worker has no permissions to run the 'keys' command
+5  worker: EVAL return(1) 0 -> NOPERM User worker has no permissions to run the 'eval' command
+6  crash, with idempotency key:
+"safe": {"calls": 2, "paid": 1}  (redelivered after 101s)
+
+## EXTRA: one job delayed by 150s, visibility timeout 8s
+"counts": {"delayed": 2}
+Commands the worker was refused:
+      3 client|setinfo	api
+      4 client|setinfo	worker
+      1 config|get	api
+      1 config|get	worker
+      1 eval	worker
+      1 flushall	api
+      1 flushall	worker
+      1 get	api
+      1 keys	api
+      1 keys	worker
+      1 lrange	api
+      1 other	api
+
+real	6m53.437s
+user	0m13.111s
+sys	0m4.996s

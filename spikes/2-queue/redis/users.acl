@@ -1,0 +1,4 @@
+user default off
+user admin on >admin-spike-pw ~* &* +@all
+user api on >api-spike-pw resetkeys ~celery resetchannels -@all +lpush
+user worker on >worker-spike-pw resetkeys ~celery ~_kombu.* ~unacked* ~celery-task-meta-* resetchannels &/0.celeryev/* &celery-task-meta-* -@all +ping +brpop +lpush +rpush +llen +hset +hget +hdel +zadd +zrem +zrevrangebyscore +zrange +zrangebyscore +evalsha +script|load +sadd +srem +smembers +get +mget +set +setex +expire +del +publish +subscribe +unsubscribe +psubscribe +punsubscribe +multi +exec +discard +watch +unwatch

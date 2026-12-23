@@ -1,0 +1,23 @@
+x-worker: &worker
+  build: { context: worker, network: host }
+  depends_on: [redis, provider]
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--aclfile", "/etc/redis/users.acl", "--save", ""]
+    volumes: ["./redis/users.acl:/etc/redis/users.acl:ro"]
+  redis-open:          # CONTROL: no authentication
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--protected-mode", "no"]
+  provider:
+    build: { context: provider, network: host }
+  worker:
+    <<: *worker
+    environment: { BROKER: "redis://worker:worker-spike-pw@redis:6379/0", ACCEPT: "json", USE_KEY: "1" }
+  worker-unsafe:       # CONTROL: accepts pickle, sends no idempotency key
+    <<: *worker
+    depends_on: [redis-open, provider]
+    environment: { BROKER: "redis://redis-open:6379/0", ACCEPT: "json,pickle", USE_KEY: "0" }
+  node:
+    build: { context: node, network: host }
+    command: ["sleep", "infinity"]
