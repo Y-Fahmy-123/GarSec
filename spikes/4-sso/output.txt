@@ -1,0 +1,50 @@
+
+===== part 1
+C1 CONTROL link by email. Attacker signs in through provider A as accountant@firm.test:
+   SESSION user=accountant@firm.test provider=a-unsafe acr=password | the victim's own account: True
+1  safe flow, same attack:
+   NO SESSION: {'stopped': "form 'Sign in to your account' fields ['credentialId', 'password', 'username'] buttons [None]"}
+   pages: ['Sign in to your account', 'Account already exists [User with email accountant@firm.test already exists. How do you want to continue?]', 'Sign in to your account', 'Sign in to your account']
+2  domain check with Organizations. Organization A has verified only a-corp.test:
+   provider not tied to the organization, unknown person stranger@other-corp.test: SESSION user=stranger@other-corp.test provider=a-safe acr=password
+   provider tied to the organization, same person: SESSION user=stranger@other-corp.test provider=a-safe acr=password | pages: ['Sign in to your account']
+   account created: True
+   accountant@firm.test: NO SESSION: {'stopped': "form 'Sign in to your account' fields ['credentialId', 'password', 'username'] buttons [None]"} | pages: ['Sign in to your account', 'Account already exists [User with email accountant@firm.test already exists. How do you want to continue?]', 'Sign in to your account', 'Sign in to your account']
+2  legitimate link: bob@a-corp.test proves he owns his account with his own password:
+   SESSION user=bob@a-corp.test provider=a-safe acr=password | pages: ['Sign in to your account', 'Account already exists [User with email bob@a-corp.test already exists. How do you want to continue?]', 'Sign in to your account']
+3/4 the attacker now signs in as bob through provider A, then asks for MFA (bob has none):
+   first sign-in: SESSION user=bob@a-corp.test provider=a-safe acr=password
+   asks for level mfa, provider session only: NO SESSION: {'stopped': "form 'Sign in to your account' fields ['credentialId', 'password'] buttons [None]"}
+   asks Keycloak directly to run CONFIGURE_TOTP: NO SESSION: {'stopped': "form 'Sign in to your account' fields ['credentialId', 'password'] buttons [None]"}
+   asks Keycloak directly to run UPDATE_PASSWORD: NO SESSION: {'stopped': "form 'Update password' fields ['password-confirm', 'password-new'] buttons [None]"}
+
+===== part 2
+C4 CONTROL Keycloak's defaults. The attacker holds a session for bob, opened through provider A only.
+   set a new password: ('SESSION user=bob@a-corp.test provider=a-safe acr=0', 'success', ['Update password'])
+   then signs in directly as bob, no provider: SESSION user=bob@a-corp.test provider=none (direct) acr=password
+   set up MFA: ('SESSION user=bob@a-corp.test provider=a-safe acr=0', 'success', ['Mobile Authenticator Setup']) | authenticator apps on bob's account: 1
+   required actions available: [('CONFIGURE_TOTP', True, {}), ('UPDATE_PASSWORD', True, {}), ('delete_credential', True, {})]
+4  with max_auth_age=0 on both actions:
+   config: CONFIGURE_TOTP PUT /duebird/authentication/required-actions/CONFIGURE_TOTP/config -> 400 {"error":"RequiredAction is not configurable"}
+   UPDATE_PASSWORD ('SESSION user=bob@a-corp.test provider=a-safe acr=0', 'success', ['Update password'])
+   CONFIGURE_TOTP ('SESSION user=bob@a-corp.test provider=a-safe acr=0', 'success', ['Mobile Authenticator Setup'])
+   direct sign-in with attacker's password: NO SESSION: {'stopped': "form 'Sign In' fields ['otp', 'selectedCredentialId'] buttons [None]"} | apps: 1
+   re-authenticating through provider A, UPDATE_PASSWORD SESSION user=bob@a-corp.test provider=a-safe acr=0 success ['Update password']
+   re-authenticating through provider A, CONFIGURE_TOTP NO SESSION: {'stopped': "form 'Mobile Authenticator Setup' fields ['totp', 'totpSecret', 'userLabel'] buttons ['true']"} None ['Mobile Authenticator Setup', 'Mobile Authenticator Setup', 'Mobile Authenticator Setup']
+   direct sign-in with attacker's password: NO SESSION: {'stopped': "form 'Sign In' fields ['otp', 'selectedCredentialId'] buttons [None]"} | apps: 1
+
+===== part 3
+REDESIGN: a separate realm for tenants' providers, no linking
+1  provider A asserts accountant@firm.test -> REFUSED: accountant@firm.test isn't in a domain org-a has verified
+2  provider A asserts bob@a-corp.test (domain verified) -> org-a only | is bob's real account: False
+2  provider B asserts bob@a-corp.test -> REFUSED: bob@a-corp.test isn't in a domain org-b has verified | separate from provider A's bob: True
+3  session scope comes from the realm and the identity_provider claim: duebird-sso org-a
+4  attacker runs UPDATE_PASSWORD: action status error, pages []
+4  attacker runs CONFIGURE_TOTP: action status error, pages []
+4  attacker's password on duebird: refused by Keycloak: {'stopped': "form 'Sign in to your account' fields ['credentialId', 'password'] buttons [None]"}
+4  attacker's password on duebird-sso: refused by Keycloak: {'stopped': 'We are sorry... [Invalid username or password.]'}
+4  bob's real credentials unchanged: True
+5  staff with a password only: NO SESSION: {'stopped': "form 'Mobile Authenticator Setup' fields ['totp', 'totpSecret', 'userLabel'] buttons []"}
+5  staff after setting up MFA at first sign-in: session | on a staff route: ACCEPTED
+5  provider A's token on a staff route: refused (PyJWKClientError)
+5  a customer's token on a staff route: refused (PyJWKClientError) | in the customer app: all of the user's organizations

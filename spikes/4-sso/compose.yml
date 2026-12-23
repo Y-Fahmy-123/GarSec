@@ -1,0 +1,12 @@
+services:
+  kc:      # Duebird's identity service
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev"]
+    environment: { KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: spike-admin-pw, KC_HOSTNAME: "http://kc:8080", JAVA_OPTS_KC_HEAP: "-Xmx512m" }
+  idp:     # organization A's own identity provider: the attacker administers it
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev"]
+    environment: { KC_BOOTSTRAP_ADMIN_USERNAME: admin, KC_BOOTSTRAP_ADMIN_PASSWORD: spike-admin-pw, KC_HOSTNAME: "http://idp:8080", JAVA_OPTS_KC_HEAP: "-Xmx512m" }
+  driver:
+    build: { context: driver, network: host }
+    command: ["sleep", "infinity"]
