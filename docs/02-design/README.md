@@ -4,8 +4,8 @@ The system gets its shape, then AppSec attacks that shape on paper before any co
 
 | # | Step | Who | Status |
 |---|---|---|---|
-| 1 | Architecture, data model, and ADRs drafted by the tech lead | Tech lead | Done, in review |
-| 2 | AppSec review of the architecture; design meeting with the tech lead | AppSec | Next |
+| 1 | Architecture, data model, and ADRs drafted by the tech lead | Tech lead | Done, reviewed |
+| 2 | AppSec review of the architecture; design meeting with the tech lead | AppSec | Review done; meeting next |
 | 3 | Spikes for the ADRs that survive review | Developers (Claude Code) | |
 | 4 | Data flow diagrams: level 0 and five level-1 diagrams (identity, tenant data plane, worker and queue, money, staff) | AppSec | |
 | 5 | STRIDE per element with a coverage ledger | AppSec | |
@@ -18,3 +18,4 @@ The system gets its shape, then AppSec attacks that shape on paper before any co
 |---|---|
 | [`architecture.md`](architecture.md) | Context and container diagrams, data model, database roles, request path |
 | [`../adr/`](../adr/) | Architecture decision records ADR-001 to ADR-009 |
+| [`architecture-review.md`](architecture-review.md) | AppSec review of ADR-002 to ADR-009: findings, verdicts, and gaps in our own requirements |
