@@ -4,16 +4,27 @@
 >
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
-**Status:** P2 Architecture and threat modeling in progress. This repository is private until the v1.0 release.
+**Status:** P2 Architecture and threat modeling nearly done; the security test plan is next. This repository is private until the v1.0 release.
 
 ## What this project is
 
 One person playing a small company's tech lead and AppSec engineer, building a real product from the first planning decision to production and maintenance, and applying each security practice in the phase where it belongs: threat modeling at design, review during build, testing before release, detection after launch.
 
+## Learn with it
+
+GarSec is built for people learning Application Security and DevSecOps:
+
+1. **See the whole lifecycle,** and what an AppSec engineer does at each stage.
+2. **Learn as you go.** Each task has tips and resources for the parts you don't know yet.
+3. **Practise with feedback.** Do each task yourself, have an AI review it, then compare with a model answer.
+
+**[Start here](learn/README.md).** Guides exist for P2 so far.
+
 ## Where things are
 
 | Path | What's there |
 |---|---|
+| `learn/` | Task guides, resources and AI review prompts for learners |
 | `docs/00-inception/` | Vision, data classification, ADRs, ASVS baseline, bug bar, risk acceptance policy, security Definition of Done |
 | `docs/01-requirements/` | User stories with abuse cases and security criteria, sensitive flows, vendor and privacy reviews, API contract review |
 | `api/openapi.yaml` | The API contract, written before the code |
@@ -21,7 +32,7 @@ One person playing a small company's tech lead and AppSec engineer, building a r
 | `docs/adr/` | Architecture decision records |
 | `docs/personas/` | Briefs for the simulated colleagues the AppSec engineer works with |
 | `docs/meetings/` | Notes from decisions made with those colleagues |
-| `security/` | Risk register and, later, threat models and findings |
+| `security/` | Threat model, risk register and, later, findings |
 
 ## Phases
 

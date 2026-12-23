@@ -5,7 +5,7 @@
 | Version | 1.0 |
 | Owner | Mariam Adel (product manager) for stories; Youssef Fahmy (AppSec) for abuse cases and security criteria |
 | Status | Approved at P1 requirements review (2026-12-15) |
-| Last updated | 2026-12-22 (P2 design review) |
+| Last updated | 2026-12-23 (P2 threat model) |
 
 ## How to read this
 
@@ -29,12 +29,17 @@ These apply to every story and are not repeated below.
 | SC-X.5 | SQL is built only with parameterized queries; identifiers such as sort columns come only from allowlists. | V1.2.4 |
 | SC-X.6 | Responses return only fields in the response schema for the caller's role. | V8.2.3, V15.3.1 |
 | SC-X.7 | Errors return the generic `Error` shape; stack traces, SQL, and internal hostnames never reach the client. | V16.5.1 |
-| SC-X.8 | Each `x-audit-event` is written to the append-only audit log with actor, organization, target, time, and source IP. | V16.3.3 |
+| SC-X.8 | Each `x-audit-event` is written to the append-only audit log with actor, how they signed in (directly, or through which provider), organization, target, time, and source IP. | V16.3.3 |
 | SC-X.9 | Authentication attempts (success and failure) and authorization failures are logged; Restricted values are never logged. | V16.3.1, V16.3.2 |
 | SC-X.10 | Messages between the API and the worker are JSON with a fixed schema; no language-native serialization. Redis requires authentication. | V1.5.2, V13.2.1 |
 | SC-X.11 | Outbound HTTP from any service goes through the shared safe HTTP client: HTTPS only, destination resolved at connect time, private, loopback, link-local and metadata ranges refused, redirects not followed, timeouts on connect and read. | V15.3.2, V13.2.4 |
 | SC-X.12 | Every random token, ID, or secret meant to be unguessable comes from a CSPRNG with at least 128 bits of entropy. | V11.5.1 |
 | SC-X.13 | Every background job can run twice without repeating its effect: no second refund, charge, email or SMS. | V2.3.3 |
+| SC-X.14 | A background job names a database row that records an already authorized request. The worker acts only on what that row says and only if its state allows it, never on values in the job. | V8.3.1, V2.3.1 |
+| SC-X.15 | The API serves only operations in the OpenAPI contract, matched case-sensitively after one round of URL normalisation. Any other path gets 404, and CI fails if a served route isn't in the contract. | V8.3.1, V13.4.5 |
+| SC-X.16 | Access logs at the edge and in the API replace pay, invite and sign-in tokens and file signatures in URLs with a fixed marker. | V16.2.5 |
+| SC-X.17 | Work is bounded: database statements stop after 5 seconds in the API, list pages return at most 100 items, and request bodies are limited to 1 MiB except uploads. | V15.1.3, V15.2.2 |
+| SC-X.18 | Refunds and reconciliation run in their own worker process with their own queue. Only that worker holds the payment provider's key. An endpoint that fails 20 deliveries in a row is paused. | V13.2.2, V13.3.2, V15.2.2 |
 
 ---
 
@@ -83,10 +88,12 @@ As an owner, I want to change roles and remove people, so that access matches wh
 **Abuse cases**
 - AB-06: An accountant promotes themselves to owner.
 - AB-07: A removed member keeps using an open session or an API key they created.
+- AB-63: An owner who has been demoted keeps using an API key they created.
 
 **Security criteria**
 - SC-ORG-3.1: Non-owners calling `updateMember` or `removeMember` get 404 or 403 and the attempt is logged. (V8.2.1, V16.3.2)
 - SC-ORG-3.2: A role change or removal ends all of that member's sessions immediately; removal also revokes API keys they created. (V7.4.2)
+- SC-ORG-3.3: Demoting an owner lists the API keys they created. Each is revoked unless the acting owner chooses to keep it. (V7.4.2, V8.2.1)
 
 ### ORG-4 Work across several organizations — `security-impact`
 As an accountant serving several businesses, I want to switch between them, so that I don't need separate accounts.
@@ -113,6 +120,7 @@ As an owner, I want an audit log of actions in my organization, so that I can in
 **Security criteria**
 - SC-ORG-5.1: The application's database role can insert audit events but not update or delete them. (V16.4.2)
 - SC-ORG-5.2: During impersonation, `actor` is the staff member and `onBehalfOf` is the user. (V16.3.3)
+- SC-ORG-5.3: Every audit event is also sent, within one minute, to a log store that no application or database role can change. (V16.4.3)
 
 ---
 
@@ -131,6 +139,7 @@ As a member, I want to sign in with my password and an authenticator app, so tha
 
 **Security criteria**
 - SC-AUTH-1.1: The Keycloak realm enforces brute-force detection, a 12-character minimum, and a breached-password check. (V6.2.1, V6.3.1)
+- SC-AUTH-1.3: Lockout after failed sign-ins is temporary, at most 15 minutes, so an attacker can't lock someone out for good. (V6.3.1)
 - SC-AUTH-1.2: A viewer without MFA can't call `createExport` or obtain API tokens, and is locked out 14 days after joining until enrolled. (V6.3.3, RA-002)
 
 ### AUTH-2 Sign in with a magic link — `security-impact`
@@ -148,6 +157,7 @@ As a member, I want to sign in from a link in my email, so that I don't have to 
 - SC-AUTH-2.1: Tokens have at least 128 bits from a CSPRNG, are stored only as hashes, are single use, and expire after 15 minutes. (V11.5.1, V6.6.2)
 - SC-AUTH-2.2: A magic link replaces only the password factor; MFA is still required where enrolled. Magic links are refused for organizations that enforce SSO. (V6.3.3, V6.3.4)
 - SC-AUTH-2.3: `requestMagicLink` responds identically for known and unknown emails. (V6.3.1)
+- SC-AUTH-2.4: Opening a magic link shows which account it signs in to and asks for a click. Loading the page alone doesn't use up the link. (V6.5.1)
 
 ### AUTH-3 Manage my sessions — `security-impact`
 As a member, I want to see and end my active sessions, so that I can cut off a lost device.
@@ -162,6 +172,8 @@ As a member, I want to see and end my active sessions, so that I can cut off a l
 - SC-AUTH-3.1: Logout invalidates the session on the server and in Keycloak; the old cookie is rejected afterwards. (V7.4.1)
 - SC-AUTH-3.2: The session cookie uses the `__Host-` prefix and is Secure, HttpOnly, and SameSite=Lax. (V3.3.1, V3.3.3, V3.3.4)
 - SC-AUTH-3.3: Member sessions end after 3 days idle or 30 days in total; staff sessions after 30 minutes idle or 8 hours. (V7.3.1, V7.3.2)
+- SC-AUTH-3.4: The session gets a new identifier at sign-in, after an MFA check, and when impersonation starts or ends. (V7.2.4)
+- SC-AUTH-3.5: Changing SSO settings, creating an API key, and granting the owner role require an MFA check within the last 10 minutes. All owners are told by email. (V7.5.1)
 
 ---
 
@@ -178,12 +190,15 @@ As an owner of a larger business, I want my staff to sign in with our company id
 - AB-17: A tenant configures an identity provider it controls and makes it assert another person's email, to take over that person's Duebird account in another organization.
 - AB-18: The client secret is read back from the API.
 - AB-57: An administrator of one organization uses its identity provider to sign in as a shared member, such as an external accountant, and opens the member's other organizations.
+- AB-61: An attacker who controls a tenant's provider signs in as a member, then sets a new password or MFA device to keep the account and reach other organizations.
 
 **Security criteria**
-- SC-SSO-1.1: An identity from a tenant's provider is linked to a Duebird account only if the email's domain is verified by that tenant; otherwise sign-in is refused. Existing accounts are never linked by email match alone. (V6.8.1)
+- SC-SSO-1.1: An identity from a tenant's provider is identified by provider and subject ID, is accepted only if the tenant has verified the email's domain, and is never linked to an account that signs in directly. (V6.8.1)
 - SC-SSO-1.2: Only signed ID tokens from the configured issuer with the expected audience are accepted. (V6.8.2, V9.2.3)
 - SC-SSO-1.3: `clientSecret` is write-only and never returned. (V8.2.3)
-- SC-SSO-1.4: A session opened through a tenant's provider gives access to that tenant only. Opening another organization requires the user's own Duebird MFA code, once per session. MFA can't be set up or reset from such a session. (V6.8.1, V8.4.1)
+- SC-SSO-1.4: A session opened through a tenant's provider gives access to that tenant only, and can't set or reset a password or MFA device. (V6.8.1, V8.4.1)
+- SC-SSO-1.5: A domain can be verified by one organization at a time, and is checked again every week. If the DNS record is gone, sign-in through that domain stops. (V6.8.1)
+- SC-SSO-1.6: When SSO is enforced, a member whose email domain the tenant has verified can open that organization only through its provider. (V6.3.4)
 
 ---
 
@@ -229,9 +244,11 @@ As an accountant, I want to email an invoice with a payment link, so that my cus
 
 **Abuse cases**
 - AB-23: Pay links are guessed or enumerated to see other invoices.
+- AB-60: Someone creates an organization named after a well-known company and sends fake invoices to strangers from Duebird's own address.
 
 **Security criteria**
 - SC-INV-2.1: Pay tokens have at least 128 bits from a CSPRNG and map to exactly one invoice. (V11.5.1)
+- SC-INV-2.2: Invoice emails say which organization sent them through Duebird, contain no sender-supplied HTML, and have a report-abuse link. A new organization can email at most 20 different recipients a day until one of its invoices is paid. (V2.4.1)
 
 ### INV-3 Search, filter, and sort — `security-impact`
 As an accountant, I want to find invoices by customer, status, and due date, so that I can chase what's late.
@@ -284,10 +301,12 @@ As a payer, I want to open the invoice link and pay by card, so that I can settl
 **Abuse cases**
 - AB-28: The payer changes the amount in the checkout request.
 - AB-29: The pay token is used to reach other invoices or organization data.
+- AB-62: The payer pays twice in two browser tabs, or pays an invoice while it's being voided.
 
 **Security criteria**
 - SC-PAY-1.1: Checkout amount and currency come from the stored invoice; the request carries none. (V2.2.1)
 - SC-PAY-1.2: A pay token grants read access to one invoice's `PayerInvoice` view and its PDF, nothing else. (V8.2.2)
+- SC-PAY-1.3: An invoice has at most one open checkout session, and voiding the invoice closes it. A payment that arrives for a paid or void invoice is recorded and held for a refund decision. (V2.3.1, V2.3.2)
 
 ### PAY-2 Record the payment result — `security-impact`
 As the system, I want to mark invoices paid only when the payment provider confirms payment.
@@ -302,6 +321,7 @@ As the system, I want to mark invoices paid only when the payment provider confi
 **Security criteria**
 - SC-PAY-2.1: The signature is verified in constant time over the raw body; events older than 5 minutes are rejected. (V11.6.1)
 - SC-PAY-2.2: Each provider event ID is processed once; amount and currency must match the checkout session, or the event is held for review. (V2.3.3)
+- SC-PAY-2.3: The signed body of every accepted provider event is stored for 13 months, readable only by the payment handler and reconciliation. (V16.3.3)
 
 ### PAY-3 Reconcile with the provider — `security-impact`
 As the finance owner of Duebird, I want a daily comparison of our payment records with the provider's, so that any mismatch is caught within a day.
@@ -314,6 +334,7 @@ As the finance owner of Duebird, I want a daily comparison of our payment record
 
 **Security criteria**
 - SC-PAY-3.1: The reconciliation job alerts on any payment, refund, or amount present on one side only. (V16.3.3)
+- SC-PAY-3.2: An alert is raised if reconciliation hasn't finished successfully in the last 26 hours. (V16.3.4)
 
 ---
 
@@ -323,14 +344,16 @@ As the finance owner of Duebird, I want a daily comparison of our payment record
 As an accountant, I want to reduce what a customer owes, so that I can correct mistakes and give discounts.
 
 **Acceptance criteria**
-- `createCreditNote`; any credit beyond the invoice's outstanding balance is refused.
+- `createCreditNote`. On an unpaid invoice it lowers what's owed. On a paid invoice it becomes customer credit. Credit notes can never total more than the invoice (clarified with the product manager in the P2 threat model).
 
 **Abuse cases**
 - AB-33: A credit note larger than the invoice creates spendable customer credit.
+- AB-64: A credit note and a refund are both issued for the same paid invoice, so the customer gets the money back twice.
 
 **Security criteria**
 - SC-CRN-1.1: Credit note amount ≤ invoice total − amount credited, checked inside one database transaction. (V2.3.2, V2.3.3)
 - SC-CRN-1.2: Requires an `Idempotency-Key`; repeats return the first result. (V2.3.3)
+- SC-CRN-1.3: Everything given back on an invoice (refunds plus customer credit from credit notes) never exceeds what was paid, checked in one transaction. Not met in v1.0: accepted as RA-004. (V2.2.3, V2.3.2)
 
 ### RFD-1 Refund a payment — `security-impact`
 As an accountant, I want to refund all or part of a payment, so that I can resolve disputes.
@@ -408,6 +431,7 @@ As an owner, I want Duebird to notify my systems when invoices change, so that m
 **Security criteria**
 - SC-WHK-1.1: Deliveries use the safe HTTP client (SC-X.11); the host is resolved and checked on every attempt, not only at registration. (V15.3.2)
 - SC-WHK-1.2: Each delivery is signed with a per-endpoint secret over timestamp and body. (V11.6.1)
+- SC-WHK-1.3: The body of an endpoint's response is never stored or shown. (V15.3.2)
 
 ---
 
@@ -524,6 +548,8 @@ As a support agent, I want to find an organization and see its details, so that 
 
 **Security criteria**
 - SC-ADM-1.1: Every `/internal/admin` request requires a staff session from the staff Keycloak realm with MFA, checked in the application. Network rules are a second layer, never the only one. (V8.3.1)
+- SC-ADM-1.2: Staff sign in with a passkey, which can't be phished. (V6.3.3; the hardware requirement is L3 and applied anyway, because one staff account reaches every tenant)
+- SC-ADM-1.3: Keycloak's admin console, `master` realm and account pages are reachable only from the staff network. (V13.4.5)
 
 ### ADM-2 Staff view the product as a user — `security-impact`
 As a support agent, I want to see what a customer sees, so that I can reproduce their problem.
@@ -552,6 +578,7 @@ As an engineer on call, I want to see queued and failed jobs, so that I can fix 
 **Security criteria**
 - SC-ADM-3.1: The dashboard requires staff authentication in every environment and is never routed publicly. (V13.4.5, V8.3.1)
 - SC-ADM-3.2: Job arguments carry IDs only. The worker looks up secrets itself, and generates tokens for links when it builds the message, storing only their hash. (V13.3.2)
+- SC-ADM-3.3: The dashboard can't stop, cancel or start jobs, and shows only the type of an error, not its text. (V8.2.1, V16.2.5)
 
 ---
 
@@ -580,6 +607,6 @@ As a member, I want a fast web app, so that daily work is quick.
 | Epics | 16 |
 | Stories | 34 |
 | Stories labelled `security-impact` | 33 |
-| Abuse cases | 59 |
+| Abuse cases | 64 |
 | Abuse cases rejected by the product manager | 2 (AB-45, AB-51) |
-| Security criteria | 13 cross-cutting + 67 story-level |
+| Security criteria | 18 cross-cutting + 84 story-level |

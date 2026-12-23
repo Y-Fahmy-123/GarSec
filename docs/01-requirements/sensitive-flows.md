@@ -5,7 +5,7 @@
 | Version | 1.0 |
 | Owner | Mariam Adel (product manager) for thresholds; Youssef Fahmy (AppSec) for controls |
 | Status | Approved at P1 requirements review (2026-12-15) |
-| Last updated | 2026-12-15 |
+| Last updated | 2026-12-23 |
 
 A sensitive business flow is one where every single request can be legitimate, yet many of them together cause harm: money lost, costs run up, or a feature abused at scale. Scanners can't find abuse of these flows, because nothing is technically broken. The only defence is a limit somebody decided on in advance, which is why the product manager sets these thresholds and AppSec designs the controls.
 
@@ -28,7 +28,7 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 | Flow | Harm if abused | Threshold agreed | Control | On breach |
 |---|---|---|---|---|
 | **Refunds** | Money leaves Duebird's customers' accounts | 20 refunds or refunds totalling more than 50% of the organization's last-30-day revenue, per day | Hard limit at the threshold; MFA in the current session; idempotency keys | Block further refunds for 24 hours; alert the owner and Duebird support |
-| **Credit notes** | Customer balances inflated, revenue written off | 50 per day per organization | Hard limit; capped at each invoice's outstanding balance | Block; alert the owner |
+| **Credit notes** | Customer balances inflated, revenue written off | 50 per day per organization | Hard limit; credit notes never total more than the invoice (see RA-004 for what this doesn't cover) | Block; alert the owner |
 | **Payment confirmation** | Invoices marked paid without payment | Any event that fails signature, timestamp, or amount checks | Rejection (ADR-001) | Alert Duebird engineering on the first failure |
 | **SMS reminders** | Duebird's SMS bill | 200 SMS per organization per day; 3 extra recipients per reminder | Hard limit counted per organization | Refuse SMS for the rest of the day; email still works; alert support at 80% |
 | **Signups** | Fake organizations, spam, referral fraud | 5 signups per IP per hour | `public-auth` limit; email verification before anything is created | Refuse; alert at 50 signups per hour platform-wide |
@@ -36,7 +36,7 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 | **Magic-link requests** | Email bombing, token guessing | 5 per email per hour | `public-auth` limit | Refuse silently with the same response |
 | **Exports** | Bulk data extraction from a compromised account | 10 per organization per hour | `expensive` limit; viewers need MFA | Refuse; log as a security event |
 | **API key creation** | Persistence after account compromise | 10 per organization per day | `sensitive` limit | Refuse; alert the owner |
-| **Referral credit** | Credit farmed with self-made organizations | **No automated control in v1.0** | Weekly manual review of referral credit by the growth lead | See decision 1 of the P1 requirements review |
+| **Referral credit** | Credit farmed with self-made organizations | **No automated control in v1.0** | Weekly manual review of referral credit by the growth lead | See decision 1 of the P1 requirements review, and RA-005 |
 
 ## Rules that apply to every flow
 

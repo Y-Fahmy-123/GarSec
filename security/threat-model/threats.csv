@@ -1,0 +1,149 @@
+id,area,element,method,stride,threat,severity,decision,handled_by
+T-TEN-01,Tenant data,E1 Member or integration,element,S,A thief with a stolen session cookie sends requests from another computer and acts as the member until the session ends,High,Mitigate,"SC-AUTH-3.1, SC-AUTH-3.2, SC-AUTH-3.3"
+T-TEN-02,Tenant data,E1 Member or integration,element,R,"A member voids an invoice or exports the customer list, then denies it",Medium,Mitigate,"SC-X.8, SC-ORG-5.1"
+T-TEN-03,Tenant data,P1 Edge proxy,element,S,Someone on the member's network downgrades the first visit to HTTP and poses as Duebird,Medium,Mitigate,SC-WEB-1.2
+T-TEN-04,Tenant data,P1 Edge proxy,element,T,"A client sends its own forwarding header, so Duebird logs and rate-limits a false IP address",Medium,Mitigate,SC-REM-2.2
+T-TEN-05,Tenant data,P1 Edge proxy,element,I,"Pay links, invites and signed file links are written to access logs, so anyone who can read logs can open invoices and files of every organization",High,Mitigate,SC-X.16
+T-TEN-06,Tenant data,P1 Edge proxy,element,D,A bot sends slow or oversized requests until members can't connect,Medium,Mitigate,SC-X.17
+T-TEN-07,Tenant data,P1 Edge proxy,element,E,"An attacker writes a path in a form the edge and the API read differently (letter case, encoded slash) and reaches a route the edge meant to block",High,Mitigate,"SC-X.15, SC-ADM-1.1"
+T-TEN-08,Tenant data,P2 Session and membership check,element,S,A member of organization A changes the orgId in a request to organization B's,High,Mitigate,"SC-ORG-4.1, SC-X.1"
+T-TEN-09,Tenant data,P2 Session and membership check,element,E,A removed member keeps working through an open session or a token issued before the removal,High,Mitigate,SC-ORG-3.2
+T-TEN-10,Tenant data,P2 Session and membership check,element,E,A demoted owner keeps owner-level power through an API key they created,High,Mitigate,SC-ORG-3.3
+T-TEN-11,Tenant data,P2 Session and membership check,element,D,"The session store is down, so nobody can sign in or work",Medium,Mitigate,ADR-004
+T-TEN-12,Tenant data,P3 Policy engine (OPA),element,T,Someone inside the network uploads a policy through OPA's own API that allows everything,High,Mitigate,ADR-003
+T-TEN-13,Tenant data,P3 Policy engine (OPA),element,D E,"An attacker sends input that makes the policy engine time out, and the request is let through",High,Mitigate,SC-X.2
+T-TEN-14,Tenant data,P3 Policy engine (OPA),element,S,"Another service on the network answers in place of the policy engine and says ""allow""",High,Mitigate,ADR-003
+T-TEN-15,Tenant data,P4 Handlers and repository,element,T,A member adds a field such as status: paid to a request and the handler saves it,High,Mitigate,"SC-X.4, SC-INV-1.2"
+T-TEN-16,Tenant data,P4 Handlers and repository,element,I,A query forgets its organization filter and returns other organizations' rows,High,Mitigate,"SC-X.3, ADR-002"
+T-TEN-17,Tenant data,P4 Handlers and repository,element,I,"expand=createdBy returns a colleague's private fields, such as sign-in details",Medium,Mitigate,"SC-INV-3.2, SC-X.6"
+T-TEN-18,Tenant data,P4 Handlers and repository,element,E,"A member mixes another organization's invoice IDs into a bulk action, and only the first ID is checked",High,Mitigate,SC-INV-4.1
+T-TEN-19,Tenant data,P4 Handlers and repository,element,D,One organization runs huge searches that hold database connections and slow everyone down,Medium,Mitigate,SC-X.17
+T-TEN-20,Tenant data,P4 Handlers and repository,element,R,"An attacker probes for access. The failed attempts are rolled back with the transaction, so nobody sees them",Medium,Mitigate,SC-X.9
+T-TEN-21,Tenant data,P4 Handlers and repository,element,T,A member puts SQL in the search or sort parameter and changes the query,High,Mitigate,"SC-X.5, SC-INV-3.1"
+T-TEN-22,Tenant data,P5 File access,element,I,A member changes a file reference and gets a working link to another organization's receipt,High,Mitigate,SC-ATT-1.3
+T-TEN-23,Tenant data,P5 File access,element,T,"A member uploads a web page disguised as an image, and it runs in a colleague's browser",Medium,Mitigate,"SC-ATT-1.1, SC-ATT-1.2, SC-ATT-1.3"
+T-TEN-24,Tenant data,P5 File access,element,E,"A member uploads an infected PDF, and a colleague opens it on their own computer",Medium,Accept,"RA-003, SC-ATT-1.4"
+T-TEN-25,Tenant data,P5 File access,element,D,A script uploads large files until storage is full,Low,Mitigate,SC-X.17
+T-TEN-26,Tenant data,D1 Tenant tables,element,T R,Someone who controls the API edits or deletes audit rows to hide a refund,High,Mitigate,"SC-ORG-5.1, SC-ORG-5.3"
+T-TEN-27,Tenant data,D1 Tenant tables,element,I,A stolen backup or database password exposes every organization at once,High,Mitigate,"RA-001, P3"
+T-TEN-28,Tenant data,D1 Tenant tables,element,D,One organization's requests use up all database connections,Medium,Mitigate,SC-X.17
+T-TEN-29,Tenant data,D2 Sessions store,element,I,Someone who can read the session store copies a session ID and becomes that user,High,Mitigate,ADR-004
+T-TEN-30,Tenant data,D2 Sessions store,element,T D,"A flood of background jobs, or a FLUSHALL, wipes sessions and signs everyone out",Medium,Mitigate,ADR-004
+T-TEN-31,Tenant data,D3 File storage,element,I,A forwarded or leaked file link opens the file for a stranger,Medium,Mitigate,ADR-007
+T-TEN-32,Tenant data,D3 File storage,element,T,The worker's storage account overwrites receipts it only needed to read,Medium,Mitigate,ADR-007
+T-TEN-36,Tenant data,P4 Handlers and repository,element,I,"An error message shows a stack trace, SQL or an internal address",Low,Mitigate,SC-X.7
+T-TEN-37,Tenant data,P4 Handlers and repository,element,E,An accountant changes their own role to owner,High,Mitigate,SC-ORG-3.1
+T-TEN-38,Tenant data,P4 Handlers and repository,element,E T,"A viewer edits a customer's email address, so future invoices go to someone else",Medium,Mitigate,SC-CUS-1.1
+T-TEN-39,Tenant data,P4 Handlers and repository,element,I,"A deleted customer's personal data stays in tables, exports and backups",Medium,Mitigate,"SC-CUS-1.2, P7"
+T-TEN-40,Tenant data,P2 Session and membership check,element,S,Someone opens a forwarded invite link and joins the organization in place of the invited person,High,Mitigate,SC-ORG-2.1
+T-TEN-42,Tenant data,P1 Edge proxy,element,T,"A malicious page shows Duebird in a hidden frame and tricks the member into clicking ""Refund""",Medium,Mitigate,SC-WEB-1.2
+T-TEN-41,Tenant data,P4 Handlers and repository,element,D,"An owner's account sends invites to thousands of strangers, and Duebird's email gets blocked",Low,Mitigate,SC-ORG-2.2
+T-TEN-33,Tenant data,Member's browser → edge → API,interaction,T E,"A malicious website the member visits sends requests to Duebird with the member's cookie, or reads the replies",High,Mitigate,"SC-WEB-1.1, SC-AUTH-3.2"
+T-TEN-34,Tenant data,Membership check → policy engine,interaction,E,The API passes on a role taken from the request instead of the one it looked up. OPA gives a correct answer to a false question,High,Mitigate,"SC-X.1, SC-ORG-4.1"
+T-TEN-35,Tenant data,Repository → tenant tables,interaction,I,A pooled connection still carries the previous request's organization,High,Mitigate,"ADR-002, SC-X.3"
+T-MON-01,Money,E1 Payer,element,S,Someone who was forwarded the invoice email opens the link and sees the payer's name and what they owe,Low,Mitigate,SC-PAY-1.2
+T-MON-02,Money,E1 Payer,element,R,"A payer claims they paid, or a business claims it wasn't paid, and nobody can show what the provider said",Medium,Mitigate,SC-PAY-2.3
+T-MON-03,Money,E2 Payment provider,element,S,"An attacker sends a forged ""payment succeeded"" event, and an unpaid invoice is marked paid",Critical,Mitigate,SC-PAY-2.1
+T-MON-04,Money,E2 Payment provider,element,R,"The provider's records and ours disagree, and nobody notices",High,Mitigate,SC-PAY-3.1
+T-MON-05,Money,P1 Pay page and checkout,element,T,"A payer changes the amount in the checkout request and settles 1,000 with 1",High,Mitigate,SC-PAY-1.1
+T-MON-06,Money,P1 Pay page and checkout,element,T,"A payer pays twice in two tabs, or pays an invoice while it's being voided",Medium,Mitigate,SC-PAY-1.3
+T-MON-07,Money,P1 Pay page and checkout,element,I,An attacker guesses or reuses pay tokens to read other invoices,High,Mitigate,"SC-INV-2.1, SC-PAY-1.2"
+T-MON-08,Money,P2 Payment event handler,element,T,"A real event is replayed, or one for a small amount is matched to a large invoice",High,Mitigate,SC-PAY-2.2
+T-MON-09,Money,"P3 Refunds, credit and referrals",element,T,"An accountant issues a credit note for a paid invoice and refunds the payment. Each limit passes, and the money goes back twice",High,Accept,"RA-004, SC-CRN-1.3"
+T-MON-10,Money,"P3 Refunds, credit and referrals",element,T E,"Many small refunds sent at the same moment each pass the ""not more than paid"" check, and together exceed it",High,Mitigate,SC-RFD-1.1
+T-MON-11,Money,"P3 Refunds, credit and referrals",element,S,"A script signs up fake businesses that send one invoice each, and collects referral credit",Medium,Accept,RA-005
+T-MON-12,Money,"P3 Refunds, credit and referrals",element,E,An accountant refunds a payment that belongs to another organization,High,Mitigate,SC-RFD-1.2
+T-MON-13,Money,E3 Accountant,element,R,"An accountant refunds a friend, then blames a colleague",High,Mitigate,"SC-X.8, SC-ORG-5.1"
+T-MON-14,Money,E3 Accountant,element,S,An attacker takes over an accountant's session and refunds everything,High,Mitigate,SC-RFD-1.3
+T-MON-15,Money,P4 Refund job,element,T S,Someone who can write to the queue adds a refund job nobody approved,High,Mitigate,SC-X.14
+T-MON-16,Money,P4 Refund job,element,T,"The worker crashes after the provider paid, and the retry pays again",High,Mitigate,SC-X.13
+T-MON-17,Money,P4 Refund job,element,I E,"Any flaw in any background job exposes the payment key, because all jobs share one process",High,Mitigate,SC-X.18
+T-MON-18,Money,P5 Reconciliation,element,D,"Reconciliation stops running. Nothing alerts, because silence looks the same as ""no differences""",Medium,Mitigate,SC-PAY-3.2
+T-MON-19,Money,P5 Reconciliation,element,I,"The reconciliation role reads every organization's payments; stolen, it exposes them all",High,Mitigate,"ADR-002, SC-X.18"
+T-MON-20,Money,D1 Money records,element,T,A code path other than the payment event handler sets an invoice to paid,High,Mitigate,"ADR-001, SC-INV-1.2"
+T-MON-21,Money,P2 Payment event handler,element,D,"A flood of forged events delays the real ones, and paid invoices stay ""unpaid""",Medium,Mitigate,"SC-PAY-2.1, SC-PAY-3.1"
+T-MON-26,Money,"P3 Refunds, credit and referrals",element,T,"Negative, huge or fractional amounts overflow and produce a wrong total",High,Mitigate,SC-INV-1.1
+T-MON-27,Money,"P3 Refunds, credit and referrals",element,T,"A credit note is larger than its invoice, or a repeated request issues it twice, and creates spendable credit",High,Mitigate,"SC-CRN-1.1, SC-CRN-1.2"
+T-MON-28,Money,"P3 Refunds, credit and referrals",element,T R,An accountant voids a paid invoice to hide income,High,Mitigate,SC-INV-5.1
+T-MON-22,Money,Provider → payment event handler,interaction,T,"The signature is checked over one form of the body, but the amount is read from another",High,Mitigate,SC-PAY-2.1
+T-MON-23,Money,Provider → payer's browser → pay page,interaction,S,"The payer opens the ""success"" address by hand, and the page tells the business the invoice is paid",Medium,Mitigate,ADR-001
+T-MON-24,Money,Refund handler → queue → refund job,interaction,T,"A refund is stopped by the daily limit or by staff after it was queued, and the job pays it anyway",High,Mitigate,SC-X.14
+T-MON-25,Money,Refund job → provider,interaction,R,"The provider's reply is lost, so Duebird can't tell whether money moved",Medium,Mitigate,"ADR-004, SC-X.13"
+T-STF-01,Staff,E1 Staff member,element,S,A support agent types a password and code into a fake sign-in page. The attacker uses them at once and reaches every organization,Critical,Mitigate,SC-ADM-1.2
+T-STF-02,Staff,P1 Staff sign-in and Keycloak admin,element,E S,Keycloak's admin console answers on the public auth. host. One guessed or leaked admin password lets an attacker create a staff account,Critical,Mitigate,SC-ADM-1.3
+T-STF-03,Staff,E1 Staff member,element,R,"A staff member looks through a customer's data while impersonating, and the log blames the customer",High,Mitigate,"SC-ORG-5.2, SC-ADM-2.2"
+T-STF-04,Staff,P2 Organization lookup,element,S E,"A customer calls a staff route with an ordinary session, because only the network rule protects it",Critical,Mitigate,"SC-ADM-1.1, SC-X.15"
+T-STF-05,Staff,E1 Staff member,element,S,Someone who left the company still has a working staff account,High,Mitigate,P7
+T-STF-06,Staff,P2 Organization lookup,element,I,A curious agent browses customers nobody asked about,Medium,Mitigate,"ADR-008, SC-X.8"
+T-STF-07,Staff,P3 Impersonation,element,E T,An agent refunds money while viewing as an accountant,High,Mitigate,SC-ADM-2.1
+T-STF-08,Staff,P3 Impersonation,element,I,An agent impersonates an accountant who works for several businesses and sees them all,High,Mitigate,SC-ADM-2.3
+T-STF-09,Staff,P3 Impersonation,element,S,"An impersonation session is still open an hour later, or survives sign-out",Medium,Mitigate,"SC-AUTH-3.4, SC-ADM-2.2"
+T-STF-10,Staff,P4 Job dashboard,element,I,"The dashboard shows job arguments or error text containing links, tokens or customer data",High,Mitigate,"SC-ADM-3.1, SC-ADM-3.2, SC-ADM-3.3"
+T-STF-11,Staff,P4 Job dashboard,element,T D E,Someone with dashboard access cancels refund or webhook jobs,Medium,Mitigate,SC-ADM-3.3
+T-STF-12,Staff,D1 Audit log,element,T R,An administrator with the database owner's password deletes audit rows,High,Mitigate,SC-ORG-5.3
+T-STF-13,Staff,D1 Audit log,element,D,"Audit writes fail, and actions continue with no record",Medium,Mitigate,SC-X.8
+T-STF-14,Staff,D1 Audit log,element,I,"An agent writes private notes in the ""reason"" field, not knowing that the customer can read it",Low,Mitigate,P4
+T-STF-15,Staff,P1 Staff sign-in and Keycloak admin,element,D,An attacker locks every staff account by failing sign-ins during an incident,Low,Mitigate,"SC-AUTH-1.3, SC-ADM-1.2"
+T-STF-16,Staff,Tenant's data → staff browser,interaction,E,"A customer names their organization with a script. It runs when an agent opens the page, using the agent's staff session",Critical,Mitigate,"SC-WEB-1.2, P4"
+T-STF-17,Staff,Application → separate log store,interaction,T,Whoever takes over the application also changes the copy of the audit log,High,Mitigate,SC-ORG-5.3
+T-IDN-01,Identity,E1 Person signing in,element,S,An attacker tries passwords leaked from other sites,High,Mitigate,SC-AUTH-1.1
+T-IDN-02,Identity,E1 Person signing in,element,R,A member denies having signed in when a refund was made,Low,Mitigate,SC-X.9
+T-IDN-03,Identity,E2 Tenant's identity provider,element,S,A tenant's administrator makes their provider claim someone else's email address,High,Mitigate,SC-SSO-1.1
+T-IDN-04,Identity,P3 Session creation,element,E,A session from tenant A's provider opens the person's other organizations,High,Mitigate,SC-SSO-1.4
+T-IDN-05,Identity,P2 SSO realm,element,E S,"From a provider's session, the attacker sets a new password or MFA device and keeps the account. Proved in spike 4",High,Mitigate,"SC-SSO-1.4, ADR-005"
+T-IDN-06,Identity,E2 Tenant's identity provider,element,R,"An owner signs in as their own accountant through the provider they run, makes a refund, and blames the accountant",Medium,Mitigate,SC-X.8
+T-IDN-07,Identity,P1 Customer realm,element,D,An attacker fails sign-ins on purpose to lock an accountant out at month-end,Medium,Mitigate,SC-AUTH-1.3
+T-IDN-08,Identity,P1 Customer realm,element,I,"Sign-in, reset and signup pages answer differently for emails that have accounts",Low,Mitigate,"SC-ORG-1.1, SC-AUTH-2.3"
+T-IDN-09,Identity,P1 Customer realm,element,T,A loose redirect address sends the sign-in code to the attacker's site,High,Mitigate,V10.4.1
+T-IDN-10,Identity,P3 Session creation,element,S,An attacker plants a session ID in the victim's browser before sign-in and uses it afterwards,High,Mitigate,SC-AUTH-3.4
+T-IDN-11,Identity,P3 Session creation,element,T,"The API accepts a token meant for another realm, client or issuer",High,Mitigate,SC-SSO-1.2
+T-IDN-12,Identity,P4 Magic links,element,S,An attacker predicts sign-in link tokens because they came from a weak random generator,High,Mitigate,"SC-AUTH-2.1, SC-X.12"
+T-IDN-13,Identity,P4 Magic links,element,T,"An attacker sends the victim a link that signs them in to the attacker's account, and the victim enters real customer data there",Medium,Mitigate,SC-AUTH-2.4
+T-IDN-14,Identity,P4 Magic links,element,D,"A mail scanner opens the link first and uses it up, or a script floods someone's inbox",Low,Mitigate,SC-AUTH-2.4
+T-IDN-15,Identity,P4 Magic links,element,E,"A magic link skips MFA, or skips the SSO an organization enforces",High,Mitigate,"SC-AUTH-2.2, SC-SSO-1.6"
+T-IDN-16,Identity,P5 Token issuer,element,E,A read-only key asks for refunds:write and gets it,High,Mitigate,SC-API-2.1
+T-IDN-17,Identity,P5 Token issuer,element,S,"An attacker forges a token by changing its algorithm, or uses an expired one",High,Mitigate,SC-API-2.2
+T-IDN-18,Identity,P5 Token issuer,element,I,"The signing key leaks, and the attacker creates tokens for every organization",Critical,Mitigate,"V13.3.1, V11.1.1, P3"
+T-IDN-19,Identity,P6 SSO and key settings,element,T E,"With a stolen owner session, an attacker connects their own provider or creates a key, and stays in after the session is ended",High,Mitigate,SC-AUTH-3.5
+T-IDN-20,Identity,P6 SSO and key settings,element,S,"A tenant claims a domain another tenant has verified, or one whose owner let it lapse",Medium,Mitigate,SC-SSO-1.5
+T-IDN-21,Identity,P6 SSO and key settings,element,I,An owner enters an internal address as the provider URL and reads Duebird's network through error messages,High,Mitigate,"ADR-005, SC-X.11"
+T-IDN-22,Identity,P6 SSO and key settings,element,I,The provider's client secret can be read back,High,Mitigate,SC-SSO-1.3
+T-IDN-23,Identity,D1 Accounts and credentials,element,I T,The API's database account can read or change Keycloak's tables,High,Mitigate,"P3, V13.2.2"
+T-IDN-24,Identity,P3 Session creation,element,E,"An employee leaves a tenant's company, but their direct Duebird sign-in still opens the organization",Medium,Mitigate,SC-SSO-1.6
+T-IDN-25,Identity,E3 Integration,element,S,An API key is committed to a public repository and used by a stranger,High,Mitigate,SC-API-1.1
+T-IDN-28,Identity,E1 Person signing in,element,S,"Someone signs up with another person's email, to block their business name or wait inside the account for them",Medium,Mitigate,SC-ORG-1.2
+T-IDN-29,Identity,P1 Customer realm,element,E,"A viewer never sets up MFA, and their password-only account can export all data",Medium,Mitigate,"SC-AUTH-1.2, RA-002"
+T-IDN-30,Identity,P1 Customer realm,element,T D,A bot creates thousands of organizations,Medium,Mitigate,SC-ORG-1.3
+T-IDN-26,Identity,Tenant's provider → SSO realm,interaction,S,"Two providers use the same subject ID, and the second one opens the first one's account",High,Mitigate,SC-SSO-1.1
+T-IDN-27,Identity,Keycloak → session creation,interaction,T,An attacker's own sign-in response is delivered to the victim's browser,Medium,Mitigate,ADR-005
+T-WRK-01,Worker and queue,P1 Scheduler,element,D,"The scheduler stops, and reminders, reports and reconciliation silently don't happen",Medium,Mitigate,"SC-PAY-3.2, P7"
+T-WRK-02,Worker and queue,P1 Scheduler,element,T,"Two schedulers run during a deployment, and every reminder is sent twice",Medium,Mitigate,SC-X.13
+T-WRK-03,Worker and queue,D1 Job queue,element,T,"Someone who can write to the queue adds a job for an organization they don't belong to, and the worker obeys",High,Mitigate,SC-X.14
+T-WRK-04,Worker and queue,D1 Job queue,element,T,A message in Python's pickle format runs a command in the worker when it's read. Proved in spike 2,Critical,Mitigate,SC-X.10
+T-WRK-05,Worker and queue,D1 Job queue,element,I,Tokens or customer data in job arguments can be read by anyone who can see the queue,High,Mitigate,SC-ADM-3.2
+T-WRK-06,Worker and queue,D1 Job queue,element,D,"The queue is flooded or wiped, and jobs are lost",Medium,Mitigate,ADR-004
+T-WRK-07,Worker and queue,D1 Job queue,element,R,"A job runs, and nobody can tell which user caused it",Medium,Mitigate,SC-X.14
+T-WRK-08,Worker and queue,P3 Job runner,element,E I,A flaw in one job type gives the attacker every secret the worker holds,High,Mitigate,"SC-X.18, ADR-006"
+T-WRK-09,Worker and queue,P3 Job runner,element,D,"One customer's dead webhook endpoints keep every worker busy, and other customers' work waits",Medium,Mitigate,SC-X.18
+T-WRK-10,Worker and queue,P3 Job runner,element,I,Error text with customer data is stored with failed jobs. Seen in spike 2,Medium,Mitigate,"SC-ADM-3.3, ADR-004"
+T-WRK-11,Worker and queue,P3 Job runner,element,T I,A job for organization A reads or writes organization B's rows,High,Mitigate,"SC-X.3, SC-API-3.1"
+T-WRK-12,Worker and queue,P4 PDF renderer,element,I,HTML in an invoice note makes the browser fetch an internal address and print the answer in the PDF. Proved in spike 3,High,Mitigate,"SC-PDF-1.3, ADR-006"
+T-WRK-13,Worker and queue,P4 PDF renderer,element,E,A crafted page exploits a flaw in Chromium and runs code in the container,High,Mitigate,"ADR-006, P3"
+T-WRK-14,Worker and queue,P6 Message sender,element,S,"A business adds strangers as ""customers"" and sends them reminders they can't stop",Low,Accept,RA-006
+T-WRK-15,Worker and queue,P6 Message sender,element,S,Someone names an organization after a well-known company and sends fake invoices to strangers. The emails really do come from Duebird,Medium,Mitigate,SC-INV-2.2
+T-WRK-16,Worker and queue,P6 Message sender,element,D,A script sends thousands of SMS messages at Duebird's cost,Medium,Mitigate,"SC-REM-2.1, SC-REM-2.2"
+T-WRK-17,Worker and queue,P5 Webhook sender,element,I E,"A customer registers an address that passes the check, then points it at an internal service",High,Mitigate,"SC-X.11, SC-WHK-1.1"
+T-WRK-18,Worker and queue,P5 Webhook sender,element,S,"An attacker sends a customer's system a fake ""invoice paid"" event",High,Mitigate,SC-WHK-1.2
+T-WRK-19,Worker and queue,P5 Webhook sender,element,T,A delivery with a long retry delay is sent twice. Proved in spike 2,Medium,Mitigate,"ADR-004, SC-X.13"
+T-WRK-20,Worker and queue,P7 Reports and exports,element,T E,"A saved report holds a column name that is really SQL. It runs at night, long after the API accepted it",High,Mitigate,"SC-RPT-1.1, SC-RPT-1.2"
+T-WRK-21,Worker and queue,P7 Reports and exports,element,I,"A customer's name starts with =, and becomes a formula when the CSV is opened in a spreadsheet",Medium,Mitigate,SC-RPT-1.3
+T-WRK-22,Worker and queue,E2 Vendors,element,S,"A hacked tax vendor returns HTML as the area name, or a wrong rate",High,Mitigate,"SC-PDF-1.1, SC-PDF-1.2"
+T-WRK-23,Worker and queue,E1 Customer's webhook endpoint,element,S,"A customer's domain expires, someone else buys it, and receives the customer's events",Low,Mitigate,SC-X.18
+T-WRK-24,Worker and queue,P6 Message sender,element,I,A breach at the SMS or email vendor exposes pay links,Medium,Mitigate,"SC-PAY-1.2, ADR-004"
+T-WRK-25,Worker and queue,P4 PDF renderer,element,D,A page that never finishes loading blocks all PDFs,Low,Mitigate,ADR-006
+T-WRK-26,Worker and queue,P4 PDF renderer,element,T,A customer's note adds HTML that changes the amount or bank details shown on the invoice,High,Mitigate,SC-PDF-1.1
+T-WRK-27,Worker and queue,P5 Webhook sender,element,I,"A webhook's response is shown to the customer, so they can read what an internal service answered",High,Mitigate,SC-WHK-1.3
+T-WRK-28,Worker and queue,P7 Reports and exports,element,D,One organization saves reports so large that the nightly run never ends,Medium,Mitigate,"SC-X.18, ADR-004"
+T-WRK-29,Worker and queue,API → queue → job runner,interaction,E,"A user is allowed to start an export, is removed from the organization, and the job still delivers it",Medium,Mitigate,"SC-X.14, SC-API-3.1"
+T-WRK-30,Worker and queue,Job runner → customer endpoint,interaction,D,The endpoint answers one byte at a time and holds the connection open,Medium,Mitigate,SC-X.11
+T-WRK-31,Worker and queue,Tax vendor → job runner → renderer,interaction,T,"The vendor's text passes two trusted components before it reaches the browser, and each assumes the other cleaned it",High,Mitigate,"SC-PDF-1.1, SC-PDF-1.2"

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Proposed; accepted once [spike 2](../02-design/spikes.md) passes |
-| Date | 2026-12-17, revised 2026-12-22 |
+| Status | Accepted after [spike 2](../02-design/spike-results/spike-2.md) |
+| Date | 2026-12-17, revised 2026-12-22 and 2026-12-23 |
 | Author | Tech lead |
 | Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
@@ -14,12 +14,17 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 ## Decision
 
 - **Celery** in the Python worker, with **Redis** as broker and result backend.
-- **The API enqueues jobs with a small in-house publisher** that writes Celery's JSON message format. `celery-node` was dropped: no release since April 2022. Spike 2 proves the publisher; the fallback is a queue table in PostgreSQL.
+- **The API enqueues jobs with a small in-house publisher** that writes Celery's JSON message format. `celery-node` was dropped: no release since April 2022. Spike 2 proved it: 41 lines, with one maintained dependency.
 - **Message format:** JSON only, pinned in `accept_content` and `result_accept_content`. Each job's arguments are validated against a schema. Arguments are IDs only, never tokens, links or secrets.
+- **A job carries no authority.** It names a database row that records a request the API already authorized. The worker acts from that row and its state, never from the job's arguments (SC-X.14).
+- **Celery's remote control is off,** so nobody can stop workers or cancel jobs through Redis.
+- **Two worker processes from the same image.** `worker-money` handles refunds and reconciliation, and is the only one with the payment provider's key. `worker-general` handles the rest. Each has its own queue and Redis user (SC-X.18).
 - **Links in messages:** the worker generates the token when it builds the email or SMS and stores only its hash. Pay links have their own table, so each message can carry its own link.
 - **Every job is safe to run twice.** Refund jobs send the stored refund ID to the provider as the idempotency key and check its status before retrying. SMS jobs record the send before retrying.
 - **Celery beat** schedules recurring jobs.
 - **Retries:** exponential backoff, maximum 8 attempts for webhooks, 3 for everything else; failed jobs stay visible in the job dashboard.
+- **Long waits live in the database,** in `webhook_deliveries.next_attempt_at`, and the scheduler picks up what's due. No job is delayed longer than 5 minutes: the visibility timeout is 15 minutes, and spike 2 showed that a job delayed beyond it runs twice. Every job has a hard limit of 5 minutes.
+- **Stored results** hold the error type only, and expire after 24 hours.
 - **Two Redis instances:** `redis-sessions` (sessions and rate limits, API only) and `redis-jobs` (broker and results).
 - **Redis access:** every service has its own ACL user, limited to the keys and commands it needs. This keeps RA-001's condition that every service authenticates its clients.
 
@@ -44,3 +49,8 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - Jobs are safe to repeat (004-F2).
 - Tokens never travel in job arguments (004-F4).
 - `celery-node` replaced (004-F5); JSON pinned (004-F6).
+
+**After the spike and threat model (2026-12-23)**
+
+- Remote control off; long waits moved to the database; error details not stored (spike 2).
+- Jobs carry no authority, and money work is separated (threat model: T-WRK-03, T-WRK-08, T-WRK-09).

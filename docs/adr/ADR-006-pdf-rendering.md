@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Proposed; accepted once [spike 3](../02-design/spikes.md) passes |
-| Date | 2026-12-17, revised 2026-12-22 |
+| Status | Accepted after [spike 3](../02-design/spike-results/spike-3.md) |
+| Date | 2026-12-17, revised 2026-12-22 and 2026-12-23 |
 | Author | Tech lead |
 | Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
@@ -14,7 +14,7 @@ Invoices need to look exactly like the web preview, with the organization's logo
 ## Decision
 
 - **Playwright with headless Chromium, in its own `renderer` container,** turns invoice HTML into a PDF. The worker sends HTML and gets bytes back.
-- **The renderer holds nothing worth stealing:** no secrets, no database or Redis access, no outbound network, non-root, read-only filesystem, and Chromium's sandbox switched on (Playwright leaves it off by default).
+- **The renderer holds nothing worth stealing:** no secrets, no database or Redis access, no outbound network, non-root, read-only filesystem, and Chromium's sandbox switched on (Playwright leaves it off by default). The sandbox needs three system calls that Docker's default seccomp profile blocks (`clone`, `unshare`, `chroot`); they're allowed for this container only. JavaScript is off.
 - **Templates** are Jinja2 with autoescaping on.
 - **Tax** is fetched from the tax provider through the safe HTTP client (ADR-009) before rendering, validated against the schema in `vendor-reviews.md`, and only then passed into the template. An invalid response holds the invoice in draft.
 - **Jinja2's `safe` filter is banned** by a CI rule.
@@ -41,3 +41,7 @@ Invoices need to look exactly like the web preview, with the organization's logo
 - Chromium moved to its own container (006-F1).
 - No network requests from the page (006-F2).
 - Tax data validated (006-F3); fresh context and time limit per render (006-F4).
+
+**After the spike and threat model (2026-12-23)**
+
+- Custom seccomp profile for this container (spike 3).

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Proposed; accepted once [spike 4](../02-design/spikes.md) passes |
-| Date | 2026-12-17, revised 2026-12-22 |
+| Status | Accepted after [spike 4](../02-design/spike-results/spike-4.md) |
+| Date | 2026-12-17, revised 2026-12-22 and 2026-12-23 |
 | Author | Tech lead |
 | Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
@@ -15,14 +15,17 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 
 **Keycloak**
 
-- **Two realms.** `duebird` holds customers. `duebird-staff` holds staff: MFA always on, no self-registration, no outside identity providers, and its own session cookie.
+- **Three realms.**
+    - `duebird`: customers who sign in directly, with a password and MFA.
+    - `duebird-sso`: identities that come from a tenant's own provider. No passwords, no MFA enrolment, no self-service.
+    - `duebird-staff`: staff, always with a passkey, no self-registration, and its own session cookie.
 - **Password sign-in, password reset, TOTP MFA, and brute-force protection** are Keycloak's.
-- **Enterprise SSO:** each tenant's OIDC provider is added as a Keycloak identity provider tied to that tenant.
-    - People are identified by provider plus the provider's subject ID, never by email.
-    - An identity is linked to an existing account only if the tenant has verified the email's domain **and** the user signs in to the existing account to confirm.
-    - A session opened through a tenant's provider opens that tenant only. Opening another organization asks for the user's own Duebird MFA code, once per session.
-    - MFA can't be set up or reset from a session opened by a tenant's provider. Otherwise an attacker holding that session would register their own code.
+- **Enterprise SSO:** each tenant's OIDC provider is added to `duebird-sso`.
+    - Accounts are named by provider plus the provider's subject ID, and are **never linked** to an account in `duebird`. A tenant controls what its provider says, so its identities must not reach beyond that tenant.
+    - The API creates a session only if the tenant has verified the email's domain. That session opens that tenant only.
+    - When a tenant enforces SSO, it applies to members whose email domain the tenant has verified. Outside members, such as accountants, sign in directly.
     - The API fetches and checks the provider's metadata with the safe HTTP client (ADR-009), then writes the checked endpoints into Keycloak.
+- **Keycloak's admin console, the `master` realm and its account pages are never served on a public host.** Caddy forwards only the sign-in paths of the three realms.
 
 **Magic links** are implemented in the API, because Keycloak doesn't provide them: the API emails a token and, on verification, treats the password step as done. MFA is still required where enrolled. Magic links are refused for organizations that enforce SSO.
 
@@ -43,13 +46,14 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 | Auth0 or a similar hosted service | Real money and an outside dependency for a training environment |
 | Passport.js with our own user store | We'd own password storage and MFA |
 | One realm for customers and staff | A weakness in customer sign-in would also be a weakness in staff sign-in |
+| Linking a tenant's identity to the person's own account | Spike 4 showed an account takeover: Keycloak lets a linked session set a new password without the old one |
 
 ## Consequences
 
 - Password and MFA handling are outsourced to a well-tested component.
 - Two places hold session state (Keycloak and Redis).
-- Two realms to configure.
-- Accountants who sign in through one tenant's provider enter an MFA code once per session to open other organizations.
+- Three realms to configure.
+- People who work across organizations sign in directly, not through one tenant's provider.
 
 ## Changed after review
 
@@ -58,3 +62,8 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 - Magic links respect MFA and enforced SSO (005-F4).
 - Session limits and early revocation defined (005-F5, F6).
 - Second review by AppSec on 2026-12-22: passed on paper, pending the spike.
+
+**After the spike and threat model (2026-12-23)**
+
+- Tenant identities moved to their own realm and never linked. This replaces the MFA step agreed on 22 December, which spike 4 broke.
+- Staff use passkeys, and Keycloak's admin console isn't public (threat model: T-STF-01, T-STF-02).

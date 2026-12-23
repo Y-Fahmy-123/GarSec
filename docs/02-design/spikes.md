@@ -1,5 +1,7 @@
 # P2 step 3 — Spikes
 
+> **Status: all four are done.** See the [results](spike-results/). To run one yourself, follow the [spike guide](../../learn/p2/task-3-spikes.md) and don't open the results first.
+
 A spike is a small, throwaway experiment that answers one question we can't settle by reading. Four ADRs depend on something nobody has tried yet, so they stay **Proposed** until their spike gives an answer.
 
 | Spike | Question | Decides | Run order |

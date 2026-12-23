@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | Proposed; accepted once [spike 1](../02-design/spikes.md) passes |
-| Date | 2026-12-17, revised 2026-12-22 |
+| Status | Accepted after [spike 1](../02-design/spike-results/spike-1.md) |
+| Date | 2026-12-17, revised 2026-12-22 and 2026-12-23 |
 | Author | Tech lead |
 | Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |
 
@@ -36,7 +36,7 @@ Duebird is multi-tenant: every business's data lives in the same system. A query
 - A forgotten filter, in the API or the worker, can't return another tenant's rows.
 - Row-level security protects against bugs, not against a compromised API: code running inside it can set `app.current_org` to anything.
 - Every API transaction must set `app.current_org`; a middleware does it.
-- Nightly jobs run one transaction per organization. Spike 1 measures what that costs.
+- Nightly jobs run one transaction per organization. Measured at 1.8 seconds for 1,000 organizations.
 
 ## Changed after review
 
@@ -44,3 +44,7 @@ Duebird is multi-tenant: every business's data lives in the same system. A query
 - Added the pre-tenant lookups and the tables that don't fit the standard policy (002-F3, F4).
 - Added pool, transaction and CI guardrails (002-F2, F5).
 - Corrected what a missed filter returns.
+
+**After the spike and threat model (2026-12-23)**
+
+- No change to the decision; the cost was measured.
