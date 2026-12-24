@@ -14,7 +14,7 @@ One person playing a small company's tech lead and AppSec engineer, building a r
 
 GarSec is built for people learning/practicing Application Security and DevSecOps:
 
-1. **See the whole lifecycle,** and what an AppSec engineer does at each stage.
+1. **See the whole real-world lifecycle,** and what an AppSec engineer does at each stage.
 2. **Learn as you go.** Each task has tips and resources for the parts you don't know yet.
 3. **Practise with feedback.** Do each task yourself, have an AI review it, then compare with a model answer.
 
