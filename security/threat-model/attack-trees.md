@@ -10,7 +10,7 @@ STRIDE starts from the parts of the system and finds single threats. An attack t
 - **Cost** is the attacker's effort. *Low:* an account and a browser. *Medium:* preparation, skill or some luck. *High:* already inside, or a stolen secret.
 - **Red** steps are open: nothing stops them, or we accepted the risk. **Green** steps are cut by the control named on them, **once that control is built**. Grey steps are only structure, or wait for a later phase.
 
-Our data classification asks for an attack tree for each crown jewel. The delivery pipeline (crown jewel 4) gets its tree in P3, when it exists.
+Our data classification asks for an attack tree for each crown jewel. The delivery pipeline (crown jewel 4) is now built in P3: its tree is [AT-7](#at-7--run-attacker-code-in-production), and its full threat model is in [`pipeline/`](pipeline/README.md).
 
 ## AT-1 — Get a refund that isn't owed
 
@@ -202,3 +202,38 @@ flowchart TB
 **The cut that matters most:** a copy of every audit event outside the application's reach (SC-ORG-5.3). It's the only control that works against someone who controls the database.
 
 **Worth noticing:** in path A2 the attacker is the *customer*. The person harmed is their own employee.
+
+## AT-7 — Run attacker code in production
+
+*Crown jewel 4. Built in P3; see the [pipeline threat model](pipeline/README.md).*
+
+```mermaid
+flowchart TB
+  G["Attacker code<br/>running in production"]:::goal
+  G --> O{{"OR"}}
+  O --> A["Ship it through<br/>the normal path"]:::step
+  O --> B["Take over<br/>the runner"]:::step
+  O --> C["Take over<br/>Gitea"]:::step
+  O --> D["Swap the<br/>artifact"]:::step
+  A --> A1["Push to release/*,<br/>which deploys to prod<br/>cost: low, developer<br/>cut by SC-CICD-1.1"]:::cut
+  A --> A2["Poison a build: rewrite<br/>the Makefile in a PR<br/>cost: low, developer<br/>cut by SC-CICD-4.1"]:::cut
+  A --> A3["Run a fork PR's workflow<br/>on a label (CVE-2026-94205)<br/>cost: medium<br/>cut by SC-CICD-4.2"]:::cut
+  B --> B1["Any job → Docker socket<br/>→ root on the runner host<br/>→ prod kubeconfig<br/>cost: low, developer<br/>cut by SC-CICD-7.1, 5.2"]:::cut
+  B --> B2["Old runner image: host<br/>namespace escape<br/>cost: medium<br/>cut by SC-CICD-7.2"]:::cut
+  C --> C0{{"OR"}}
+  C0 --> C1["Self-register, then find<br/>a path to a bot token<br/>cost: medium<br/>cut by SC-CICD-2.1"]:::cut
+  C0 --> C2["Use a leaked admin<br/>bot token<br/>cost: high<br/>cut by SC-CICD-2.2"]:::cut
+  C0 --> C3["Use a stale contractor<br/>token<br/>cost: medium<br/>cut by SC-CICD-2.3"]:::cut
+  D --> D1["Shadow duebird-pdf-common<br/>on public PyPI<br/>cost: low<br/>cut by SC-CICD-3.1"]:::cut
+  D --> D2["Move the mutable<br/>release tag<br/>cost: medium<br/>cut by SC-CICD-9.1"]:::cut
+  classDef goal fill:#1f3a5f,color:#fff,stroke:#1f3a5f
+  classDef open fill:#f8d7da,color:#5c1a21,stroke:#c0392b,stroke-width:2px
+  classDef cut fill:#e3efe6,color:#1e4d2b,stroke:#5a9367
+  classDef step fill:#f4f4f4,color:#222,stroke:#999
+```
+
+**Cheapest path:** a developer pushes to `release/*` (T-CICD-01). No hacking: the branch is built to deploy to production, and one person can push it. A close second needs no deploy rights at all — any job reaches the host Docker socket and, through it, the production kubeconfig (T-CICD-07).
+
+**The cut that matters most:** scope every secret to the job that uses it (SC-CICD-6.1) and keep the production key off the shared runner (SC-CICD-5.2). It closes branch B and blunts A, because a poisoned build can no longer read production's keys.
+
+**Worth noticing:** every leaf is green here, but none of the controls exist yet — the pipeline isn't built. In P2's trees, green meant "cut once the control is built." Here it means "cut *if* step 3 agrees to build it." That's the whole purpose of the next meeting: this tree is red until the risk register says otherwise.
