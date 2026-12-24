@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Accepted. **The product and the path layout are replaced by [ADR-011](ADR-011-file-store.md)**; the rest still holds |
 | Date | 2026-12-17, revised 2026-12-22 |
 | Author | Tech lead |
 | Reviewers | AppSec ([review](../02-design/architecture-review.md), [meeting](../meetings/2026-12-22-p2-design-review.md)) |

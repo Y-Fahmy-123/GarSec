@@ -4,7 +4,7 @@
 >
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
-**Status:** P2 Architecture and threat modeling done, apart from an independent review of the threat model. P3 Platform and pipeline is next. This repository is private until the v1.0 release.
+**Status:** P2 Architecture and threat modeling done, apart from an independent review of the threat model. P3 Platform and pipeline has started. This repository is private until the v1.0 release.
 
 ## What this project is
 
@@ -29,6 +29,8 @@ GarSec is built for people learning/practicing Application Security and DevSecOp
 | `docs/01-requirements/` | User stories with abuse cases and security criteria, sensitive flows, vendor and privacy reviews, API contract review |
 | `api/openapi.yaml` | The API contract, written before the code |
 | `docs/02-design/` | Architecture, data model, and the P2 threat modeling work |
+| `docs/03-platform/` | The platform design: from a commit to production |
+| `platform/` | What the platform is built from, and the checks that prove it works |
 | `docs/adr/` | Architecture decision records |
 | `docs/personas/` | Briefs for the simulated colleagues the AppSec engineer works with |
 | `docs/meetings/` | Notes from decisions made with those colleagues |
@@ -40,8 +42,8 @@ GarSec is built for people learning/practicing Application Security and DevSecOp
 |---|---|
 | P0 Inception and planning | Done |
 | P1 Requirements | Done |
-| P2 Architecture and threat modeling | In progress |
-| P3 Platform and pipeline | |
+| P2 Architecture and threat modeling | Done, except an independent review |
+| P3 Platform and pipeline | In progress |
 | P4 Implementation | |
 | P5 Verification | |
 | P6 Release | |

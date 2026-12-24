@@ -1,0 +1,35 @@
+# Duebird's file store on its own, for running check.py. See ADR-011.
+name: duebird-file-store
+services:
+  files:
+    # RustFS 1.1.0. Pinned by digest, because a tag can be moved to other content.
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # ":?" stops the start when a value is missing. Without it, RustFS uses a password everyone knows.
+      RUSTFS_ACCESS_KEY: ${FILES_ADMIN_USER:?set FILES_ADMIN_USER}
+      RUSTFS_SECRET_KEY: ${FILES_ADMIN_PASSWORD:?set FILES_ADMIN_PASSWORD}
+      RUSTFS_SSE_S3_MASTER_KEY: ${FILES_MASTER_KEY:?set FILES_MASTER_KEY}
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: ["data:/data"]
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  check:
+    image: python:3.12-slim
+    profiles: [check]
+    environment:
+      FILES_URL: http://files:9000
+      FILES_ADMIN_USER: ${FILES_ADMIN_USER:?}
+      FILES_ADMIN_PASSWORD: ${FILES_ADMIN_PASSWORD:?}
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./check.py:/check.py:ro
+      - data:/disk:ro
+    command: sh -c "pip install -q boto3==1.40.61 requests==2.32.5 && python /check.py"
+volumes:
+  data: {}

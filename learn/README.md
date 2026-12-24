@@ -26,7 +26,8 @@ You get three things from it:
 | **P0 Inception** | Decide what matters, choose a security baseline, agree how bugs are rated | **[Start here](p0/README.md)** |
 | **P1 Requirements** | Write abuse cases and testable criteria, review an API draft | [P1 tasks](p1/README.md) |
 | **P2 Architecture and threat modeling** | Review a design, test risky ideas, model threats, decide what to do | [P2 tasks](p2/README.md) |
-| P3 to P8 | Pipeline, code review, testing, release, operations, maintenance | Later |
+| **P3 Platform and pipeline** | Choose components by testing them, then secure the road to production | [P3 tasks](p3/README.md), in progress |
+| P4 to P8 | Code review, testing, release, operations, maintenance | Later |
 
 Do them in order if you can: each phase uses the one before. If you only want to practise one skill, you can start anywhere. The finished documents of the earlier phases are there for you to use.
 

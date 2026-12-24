@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Version | 1.1 |
+| Version | 1.2 |
 | Author | Tech lead |
 | Reviewers | Youssef Fahmy (AppSec) |
 | Status | Agreed at the [design review](../meetings/2026-12-22-p2-design-review.md) and [spike readout](../meetings/2026-12-23-p2-spike-readout.md) |
-| Last updated | 2026-12-23 |
+| Last updated | 2026-12-24 (file store and environments, P3) |
 
 This document describes how Duebird v1.0 is built. Each significant choice has its own architecture decision record (ADR) in [`../adr/`](../adr/); this page shows how the pieces fit.
 
@@ -69,7 +69,7 @@ flowchart TB
     pg[(PostgreSQL 16<br/>row-level security)]
     rsess[(Redis: sessions<br/>and rate limits)]
     rjobs[(Redis: jobs)]
-    minio[(MinIO<br/>object storage)]
+    files[(RustFS<br/>file store)]
     kc[Keycloak 26<br/>customer, SSO and staff realms]
   end
 
@@ -81,19 +81,19 @@ flowchart TB
   caddy --> api
   caddy --> kc
   caddy -- "staff network,<br/>staff sign-in" --> flower
-  caddy -- "files host,<br/>signed GET only" --> minio
+  caddy -- "files host,<br/>signed GET only" --> files
   api --> opa
   api --> pg
   api --> rsess
   api -- "enqueue" --> rjobs
-  api --> minio
+  api --> files
   api --> kc
   beat --> rjobs
   rjobs --> worker
   flower --> rjobs
   worker -- "HTML in, PDF out" --> renderer
   worker --> pg
-  worker --> minio
+  worker --> files
   worker --> ext
   api --> ext
 ```
@@ -103,9 +103,9 @@ flowchart TB
 | **Caddy** | TLS termination, routing by host (`app.`, `pay.`, `api.`, `auth.`, `files.duebird.test`), security headers | All public-facing containers | — |
 | **Web app** | Browser UI for members; calls the API with the session cookie | API | — |
 | **Payer pages** | Invoice view and checkout start for payers; no session | API (`/v1/pay/*`) | ADR-001 |
-| **API** | REST API (`/v1`, `/internal/admin`), request validation against `api/openapi.yaml`, authorization through OPA, enqueues jobs | OPA, PostgreSQL, both Redis instances, MinIO, Keycloak, payment provider | ADR-003, ADR-005, ADR-008 |
+| **API** | REST API (`/v1`, `/internal/admin`), request validation against `api/openapi.yaml`, authorization through OPA, enqueues jobs | OPA, PostgreSQL, both Redis instances, RustFS, Keycloak, payment provider | ADR-003, ADR-005, ADR-008 |
 | **OPA** | Evaluates authorization policies written in Rego | — | ADR-003 |
-| **General worker** | PDF assembly, tax lookup, webhook delivery, reminders (email and SMS), nightly reports, exports | PostgreSQL, Redis (jobs), MinIO, renderer, tax and SMS providers, email relay, customer endpoints | ADR-004, ADR-006, ADR-009 |
+| **General worker** | PDF assembly, tax lookup, webhook delivery, reminders (email and SMS), nightly reports, exports | PostgreSQL, Redis (jobs), RustFS, renderer, tax and SMS providers, email relay, customer endpoints | ADR-004, ADR-006, ADR-009 |
 | **Money worker** | Refunds and daily reconciliation; the only worker with the payment provider's key | PostgreSQL, Redis (jobs), payment provider | ADR-004, ADR-009 |
 | **Renderer** | Turns one HTML document into a PDF; holds no secrets | — | ADR-006 |
 | **Scheduler** | Triggers recurring jobs (reminders, nightly reports, reconciliation) | Redis (jobs) | ADR-004 |
@@ -113,7 +113,7 @@ flowchart TB
 | **PostgreSQL** | System of record; tenant isolation by row-level security | — | ADR-002 |
 | **Redis (sessions)** | Sessions and rate-limit counters; API only | — | ADR-004, ADR-005 |
 | **Redis (jobs)** | Celery broker and results | — | ADR-004 |
-| **MinIO** | Receipts, logos, PDFs, report outputs, exports | — | ADR-007 |
+| **RustFS** | File store: receipts, logos, PDFs, report outputs, exports | — | ADR-007, ADR-011 |
 | **Keycloak** | Password sign-in, MFA, brokering of tenant identity providers. Three realms: customers, tenant SSO, staff. Has its own database and role on the PostgreSQL server | Tenant identity providers | ADR-005 |
 
 Mock vendors (payment, tax, SMS) and Mailpit run beside these in the training environment; they're described in `docs/01-requirements/vendor-reviews.md`.
@@ -174,8 +174,8 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | Environment | Where | Notes |
 |---|---|---|
 | Local development | Docker Compose on a developer laptop | Hot reload; mock vendors |
-| Staging | Compose stack on the company-in-a-box (P3) | Deployed by CI |
-| Production | Compose stack on the company-in-a-box (P3) | Deployed by CI from `main` only |
+| Staging | Kubernetes namespace `duebird-staging` | Deployed by CI. See [ADR-010](../adr/ADR-010-kubernetes.md) |
+| Production | Kubernetes namespace `duebird-prod` | Deployed by CI from `main` only |
 
 ## Decisions index
 
@@ -187,6 +187,8 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | [ADR-004](../adr/ADR-004-job-queue.md) | Celery on Redis for background jobs | Accepted |
 | [ADR-005](../adr/ADR-005-identity-and-sessions.md) | Keycloak for identity; server-side sessions in Redis | Accepted |
 | [ADR-006](../adr/ADR-006-pdf-rendering.md) | Headless Chromium in its own container for PDFs | Accepted |
-| [ADR-007](../adr/ADR-007-file-storage.md) | MinIO with server-generated keys and pre-signed URLs | Accepted |
+| [ADR-007](../adr/ADR-007-file-storage.md) | Server-generated file paths and pre-signed URLs | Accepted, partly replaced by ADR-011 |
 | [ADR-008](../adr/ADR-008-staff-backoffice.md) | Staff backoffice in the main API; impersonation | Accepted |
 | [ADR-009](../adr/ADR-009-outbound-http.md) | One safe HTTP client for all outbound requests | Accepted |
+| [ADR-010](../adr/ADR-010-kubernetes.md) | Staging and production on Kubernetes | Proposed |
+| [ADR-011](../adr/ADR-011-file-store.md) | RustFS as the file store; file type first in the path | Accepted |
