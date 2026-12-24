@@ -4,7 +4,7 @@
 |---|---|
 | Version | 1.0 |
 | Reviewer | Youssef Fahmy — AppSec |
-| Contract | [`api/openapi.yaml`](../../api/openapi.yaml) v1.0.0: 54 paths, 68 operations |
+| Contract | [`api/openapi.yaml`](../../api/openapi.yaml) v1.0.0: 56 paths, 70 operations (two added in P2: `previewMagicLink`, `reportAbuse`) |
 | Status | Findings resolved in the contract; approved 2026-12-15 |
 
 ## Why review a contract
@@ -33,7 +33,7 @@ A contract describes intended behaviour; it doesn't enforce anything by itself. 
 
 ## Checks that passed without changes
 
-- Every operation declares `security`; the only operations with none are `signup`, `verifySignup`, `requestMagicLink`, and `verifyMagicLink`, all intended as anonymous.
+- Every operation declares `security`; the only operations with none are `signup`, `verifySignup`, `requestMagicLink`, `previewMagicLink`, `verifyMagicLink`, and `reportAbuse`, all intended as anonymous.
 - Sensitive values (tokens, secrets) never appear in query strings; pay tokens are in the path by design and covered by the privacy review.
 - State-changing operations use POST, PUT, PATCH, or DELETE only.
 

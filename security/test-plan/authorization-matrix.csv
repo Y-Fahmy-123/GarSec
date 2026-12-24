@@ -1,0 +1,51 @@
+operation,method,path,owner,accountant,viewer,owner_mfa_11min_old,owner_of_other_org,sso_session_of_other_org,removed_member,token_right_scope,token_wrong_scope,token_other_org,staff_impersonating_owner,staff_not_impersonating,not_signed_in,foreign_id_in_path,foreign_id_in_body
+getOrg,GET,/v1/orgs/{orgId},allow,allow,allow,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+updateOrg,PATCH,/v1/orgs/{orgId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+uploadLogo,PUT,/v1/orgs/{orgId}/logo,allow,404,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+listMembers,GET,/v1/orgs/{orgId}/members,allow,allow,allow,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+updateMember,PATCH,/v1/orgs/{orgId}/members/{memberId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,404: memberId,refused: keepApiKeyIds
+removeMember,DELETE,/v1/orgs/{orgId}/members/{memberId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,404: memberId,n/a
+createInvite,POST,/v1/orgs/{orgId}/invites,allow,404,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+listAuditEvents,GET,/v1/orgs/{orgId}/audit-events,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+getSso,GET,/v1/orgs/{orgId}/sso,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+putSso,PUT,/v1/orgs/{orgId}/sso,allow,404,404,401 mfa_required,404,404,401,401,401,401,404,401,401,n/a,n/a
+addSsoDomain,POST,/v1/orgs/{orgId}/sso/domains,allow,404,404,401 mfa_required,404,404,401,401,401,401,404,401,401,n/a,n/a
+verifySsoDomain,POST,/v1/orgs/{orgId}/sso/domains/{domainId}/verify,allow,404,404,401 mfa_required,404,404,401,401,401,401,404,401,401,404: domainId,n/a
+listCustomers,GET,/v1/orgs/{orgId}/customers,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
+createCustomer,POST,/v1/orgs/{orgId}/customers,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,n/a,n/a
+getCustomer,GET,/v1/orgs/{orgId}/customers/{customerId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: customerId,n/a
+updateCustomer,PATCH,/v1/orgs/{orgId}/customers/{customerId},allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: customerId,n/a
+deleteCustomer,DELETE,/v1/orgs/{orgId}/customers/{customerId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,404: customerId,n/a
+listInvoices,GET,/v1/orgs/{orgId}/invoices,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
+createInvoice,POST,/v1/orgs/{orgId}/invoices,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,n/a,refused: customerId
+getInvoice,GET,/v1/orgs/{orgId}/invoices/{invoiceId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
+updateInvoice,PATCH,/v1/orgs/{orgId}/invoices/{invoiceId},allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,refused: customerId
+sendInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/send,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
+voidInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/void,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
+bulkInvoices,POST,/v1/orgs/{orgId}/invoices/bulk,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,n/a,not_found for each: invoiceIds
+getInvoicePdf,GET,/v1/orgs/{orgId}/invoices/{invoiceId}/pdf,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
+uploadAttachment,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/attachments,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
+getAttachment,GET,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: attachmentId,n/a
+deleteAttachment,DELETE,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: attachmentId,n/a
+listPayments,GET,/v1/orgs/{orgId}/payments,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
+createRefund,POST,/v1/orgs/{orgId}/payments/{paymentId}/refunds,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: paymentId,n/a
+createCreditNote,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/credit-notes,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
+listCreditNotes,GET,/v1/orgs/{orgId}/credit-notes,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
+listWebhookEndpoints,GET,/v1/orgs/{orgId}/webhook-endpoints,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+createWebhookEndpoint,POST,/v1/orgs/{orgId}/webhook-endpoints,allow,404,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+deleteWebhookEndpoint,DELETE,/v1/orgs/{orgId}/webhook-endpoints/{endpointId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,404: endpointId,n/a
+getReminderSettings,GET,/v1/orgs/{orgId}/reminder-settings,allow,allow,allow,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+putReminderSettings,PUT,/v1/orgs/{orgId}/reminder-settings,allow,allow,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+sendReminder,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/reminders,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
+listReports,GET,/v1/orgs/{orgId}/reports,allow,allow,allow,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+createReport,POST,/v1/orgs/{orgId}/reports,allow,allow,404,allow,404,404,401,401,401,401,404,401,401,n/a,n/a
+updateReport,PATCH,/v1/orgs/{orgId}/reports/{reportId},allow,allow,404,allow,404,404,401,401,401,401,404,401,401,404: reportId,n/a
+deleteReport,DELETE,/v1/orgs/{orgId}/reports/{reportId},allow,allow,404,allow,404,404,401,401,401,401,404,401,401,404: reportId,n/a
+getReportOutput,GET,/v1/orgs/{orgId}/reports/{reportId}/latest,allow,allow,allow,allow,404,404,401,401,401,401,allow,401,401,404: reportId,n/a
+listApiKeys,GET,/v1/orgs/{orgId}/api-keys,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+createApiKey,POST,/v1/orgs/{orgId}/api-keys,allow,404,404,401 mfa_required,404,404,401,401,401,401,404,401,401,n/a,n/a
+revokeApiKey,DELETE,/v1/orgs/{orgId}/api-keys/{keyId},allow,404,404,allow,404,404,401,401,401,401,404,401,401,404: keyId,n/a
+createExport,POST,/v1/orgs/{orgId}/exports,allow,allow,allow,allow,404,404,401,allow,404,404,404,401,401,n/a,n/a
+getExport,GET,/v1/orgs/{orgId}/exports/{exportId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: exportId,n/a
+getAccount,GET,/v1/orgs/{orgId}/account,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a
+getReferrals,GET,/v1/orgs/{orgId}/referrals,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a

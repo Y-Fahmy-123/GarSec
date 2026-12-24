@@ -10,7 +10,7 @@
 
 ## Do it
 
-1. **Level 0:** one page with the whole system. List outside parties, processes, data stores and flows first; draw second.
+1. **Level 0:** one page with the whole system. "Level" means zoom, like a map: level 0 is everything, level 1 opens up one part. List outside parties, processes, data stores and flows first; draw second.
 2. **Label every flow with the data it carries.** "Refund ID" is a label. "HTTPS" isn't.
 3. **Draw the trust boundaries.** For each, write one sentence: what changes when data crosses here?
 4. **Test it.** Walk three stories through the picture: a payer pays (PAY-1), an accountant refunds (RFD-1), an owner connects their company sign-in (SSO-1). A missing arrow means an incomplete diagram.

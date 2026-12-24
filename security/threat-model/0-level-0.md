@@ -2,7 +2,9 @@
 
 > **Model answer.** Doing the exercises? Draw your own first: [data flow diagram guide](../../learn/p2/task-4-data-flow-diagrams.md).
 
-One page that shows who talks to Duebird, what data moves, and where trust changes. The five numbered diagrams each zoom into one part of it.
+**"Level" means how far you've zoomed in, like a map.** Level 0 is the whole country: every main part of Duebird on one page. Level 1 is a city: one part, opened up to show what's inside. It says nothing about severity or importance.
+
+This page shows who talks to Duebird, what data moves, and where trust changes. The five numbered diagrams each zoom into one part of it.
 
 ```mermaid
 flowchart LR

@@ -36,6 +36,6 @@
 - [ ] You can name your most common cause of missed threats.
 - [ ] You know one thing you'll do differently next time.
 
-## You've finished P2
+## Next
 
-You reviewed a design, tested it, modelled its threats and made decisions. Next, P3 builds the platform and the pipeline, and the pipeline gets its own threat model.
+[Write the security test plan](task-9-security-test-plan.md).

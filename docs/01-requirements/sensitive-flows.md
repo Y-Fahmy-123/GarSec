@@ -27,7 +27,7 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 
 | Flow | Harm if abused | Threshold agreed | Control | On breach |
 |---|---|---|---|---|
-| **Refunds** | Money leaves Duebird's customers' accounts | 20 refunds or refunds totalling more than 50% of the organization's last-30-day revenue, per day | Hard limit at the threshold; MFA in the current session; idempotency keys | Block further refunds for 24 hours; alert the owner and Duebird support |
+| **Refunds** | Money leaves Duebird's customers' accounts | 20 refunds or refunds totalling more than 50% of the organization's last-30-day revenue, per day | Hard limit at the threshold; MFA in the current session; idempotency keys; 5 a day with API tokens, which can't do MFA (SC-RFD-1.4) | Block further refunds for 24 hours; alert the owner and Duebird support |
 | **Credit notes** | Customer balances inflated, revenue written off | 50 per day per organization | Hard limit; credit notes never total more than the invoice (see RA-004 for what this doesn't cover) | Block; alert the owner |
 | **Payment confirmation** | Invoices marked paid without payment | Any event that fails signature, timestamp, or amount checks | Rejection (ADR-001) | Alert Duebird engineering on the first failure |
 | **SMS reminders** | Duebird's SMS bill | 200 SMS per organization per day; 3 extra recipients per reminder | Hard limit counted per organization | Refuse SMS for the rest of the day; email still works; alert support at 80% |
