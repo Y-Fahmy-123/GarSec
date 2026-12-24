@@ -1,11 +1,12 @@
 # Working with AI colleagues
 
-AppSec work is half technical and half talking to people who want something different. GarSec has three colleagues with their own goals:
+AppSec work is half technical and half talking to people who want something different. GarSec has four colleagues with their own goals:
 
 | Colleague | Role | Cares most about |
 |---|---|---|
 | [Hazem Wael](../docs/personas/product-manager.md) | Product manager | The launch date, and customers who finish signing up |
 | [Karim Hassan](../docs/personas/tech-lead.md) | Tech lead | A system his small team can run |
+| [Tarek Mansour](../docs/personas/platform-engineer.md) | Platform engineer | A fast pipeline that never stops the team |
 | Omar Nabil | Engineering manager | Budget, people, and who carries which risk |
 
 Omar has no brief yet. For him, use this: *careful and fair, wants the options and their costs, approves risks only when he understands them.*

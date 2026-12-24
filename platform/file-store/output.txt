@@ -1,0 +1,31 @@
+Run on 2026-12-24 with RustFS 1.1.0.
+
+Accounts
+PASS  API stores a receipt
+PASS  worker stores a PDF
+PASS  worker reads the receipt
+PASS  worker can't replace the receipt
+PASS  API can't replace the PDF
+PASS  worker can't delete the receipt
+PASS  worker can't create a bucket
+PASS  the receipt is unchanged
+
+Download links
+PASS  a signed link works and downloads as an attachment
+PASS  the link is refused for another file (403)
+PASS  the link is refused with 'attachment' changed to 'inline' (403)
+PASS  the link is refused to upload instead (403)
+PASS  the link is refused without its signature (403)
+PASS  a link works, then stops after it expires
+
+Encryption on disk
+PASS  control: a file stored before encryption is readable on disk
+PASS  a file stored after it isn't
+PASS  and still opens normally
+
+Clean-up
+PASS  exports/{org}/... is deleted
+PASS  receipts are kept
+INFO  tenants/{org}/exports/... with a wildcard rule is KEPT
+
+0 failed
