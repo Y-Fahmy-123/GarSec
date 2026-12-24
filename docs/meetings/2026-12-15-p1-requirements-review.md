@@ -1,5 +1,7 @@
 # P1 requirements review — 2026-12-15
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-6-requirements-meeting.md) first.
+
 | | |
 |---|---|
 | Attendees | Hazem Wael (product manager), Youssef Fahmy (tech lead and AppSec engineer) |

@@ -1,5 +1,7 @@
 # Duebird — Privacy Review (payer and member personal data)
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-5-vendors-and-privacy.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

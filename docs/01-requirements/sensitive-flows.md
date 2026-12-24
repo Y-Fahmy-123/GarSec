@@ -1,5 +1,7 @@
 # Duebird — Sensitive Business Flows and Rate Limits
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-4-set-limits.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

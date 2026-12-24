@@ -1,5 +1,7 @@
 # Duebird — Security Definition of Done
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p0/task-6-kickoff.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

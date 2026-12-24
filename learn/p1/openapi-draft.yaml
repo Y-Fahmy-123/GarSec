@@ -1,0 +1,187 @@
+# EXERCISE FILE. A first draft of part of Duebird's API, with real design flaws in it.
+# Review it in learn/p1/task-3-review-the-api.md. Never build from this file.
+openapi: 3.1.0
+info:
+  title: Duebird API (draft)
+  version: draft
+  description: First draft by the tech lead, for AppSec review.
+paths:
+  /signup:
+    post:
+      summary: Create an account and organization
+      operationId: signup
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Signup'}}}}
+      responses: {'201': {description: Created}, '409': {description: This email already has an account}}
+  /invoices:
+    get:
+      summary: List invoices
+      operationId: listInvoices
+      security: [{session: []}, {bearer: []}]
+      parameters:
+        - {name: limit, in: query, description: Items per page. Send 0 for all., schema: {type: integer, default: 50}}
+        - {name: expand, in: query, description: Related objects to include. Use * for everything., schema: {type: string}}
+      responses: {'200': {description: Invoices, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Invoice'}}}}}}
+    post:
+      summary: Create an invoice
+      operationId: createInvoice
+      security: [{session: []}, {bearer: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Invoice'}}}}
+      responses: {'201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/Invoice'}}}}}
+  /invoices/{invoiceId}:
+    get:
+      summary: Get an invoice
+      operationId: getInvoice
+      security: [{session: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/invoiceId'}]
+      responses: {'200': {description: The invoice, content: {application/json: {schema: {$ref: '#/components/schemas/Invoice'}}}}}
+    patch:
+      summary: Change an invoice
+      operationId: updateInvoice
+      security: [{session: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/invoiceId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Invoice'}}}}
+      responses: {'200': {description: Changed, content: {application/json: {schema: {$ref: '#/components/schemas/Invoice'}}}}}
+  /invoices/bulk:
+    post:
+      summary: Send, void or remind many invoices at once
+      operationId: bulkInvoices
+      security: [{session: []}, {bearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, invoiceIds]
+              properties:
+                action: {type: string, enum: [send, void, remind]}
+                invoiceIds: {type: array, items: {type: string}}
+      responses: {'200': {description: Done}}
+  /invoices/{invoiceId}/reminders:
+    post:
+      summary: Send a reminder now, by email and SMS
+      operationId: sendReminder
+      security: [{session: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/invoiceId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                message: {type: string}
+                extraRecipients: {type: array, description: Extra phone numbers or emails, items: {type: string}}
+      responses: {'202': {description: Queued}}
+  /invoices/{invoiceId}/attachments:
+    post:
+      summary: Upload a receipt
+      operationId: uploadAttachment
+      security: [{session: []}, {bearer: []}]
+      parameters: [{$ref: '#/components/parameters/invoiceId'}]
+      requestBody: {required: true, content: {'*/*': {schema: {type: string, format: binary}}}}
+      responses: {'201': {description: Uploaded}}
+  /payments/{paymentId}/refunds:
+    post:
+      summary: Refund a payment
+      operationId: createRefund
+      security: [{session: []}, {bearer: []}]
+      parameters: [{name: paymentId, in: path, required: true, schema: {type: string}}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [amount], properties: {amount: {type: number, description: 'For example 49.99'}}}}}
+      responses: {'201': {description: Refunded}}
+  /webhooks/payments:
+    post:
+      summary: The payment provider tells us that a payment succeeded
+      operationId: paymentWebhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invoiceId: {type: string}
+                status: {type: string, enum: [succeeded, failed]}
+      responses: {'204': {description: Received}}
+  /organization:
+    patch:
+      summary: Change the organization profile
+      operationId: updateOrg
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                logoUrl: {type: string, format: uri, description: We fetch this image when we build PDFs}
+      responses: {'200': {description: Changed}}
+  /organization/sso:
+    get:
+      summary: Show the single sign-on settings
+      operationId: getSso
+      security: [{session: []}]
+      responses: {'200': {description: Settings, content: {application/json: {schema: {$ref: '#/components/schemas/SsoConfig'}}}}}
+  /webhook-endpoints:
+    post:
+      summary: Register an address that receives events
+      operationId: createWebhookEndpoint
+      security: [{session: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string, format: uri}}}}}
+      responses: {'201': {description: Registered}}
+  /oauth/token:
+    post:
+      summary: Exchange an API key for an access token
+      operationId: issueToken
+      security: [{apiKey: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, properties: {scope: {type: string, description: Scopes the token should have}}}}}
+      responses: {'200': {description: The token}}
+  /admin/organizations/{orgId}/impersonate:
+    post:
+      summary: View the product as one of our users
+      operationId: adminImpersonate
+      security: [{session: []}]
+      parameters: [{name: orgId, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Session started}}
+components:
+  parameters:
+    invoiceId: {name: invoiceId, in: path, required: true, schema: {type: string}}
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: session}
+    bearer: {type: http, scheme: bearer}
+    apiKey: {type: http, scheme: basic}
+  schemas:
+    Signup:
+      type: object
+      required: [email, organizationName]
+      properties: {email: {type: string}, organizationName: {type: string}, referralCode: {type: string}}
+    User:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        email: {type: string}
+        mfaEnabled: {type: boolean}
+        lastLoginIp: {type: string}
+    Invoice:
+      type: object
+      properties:
+        id: {type: string}
+        organizationId: {type: string}
+        customerId: {type: string}
+        lineItems: {type: array, items: {type: object, properties: {description: {type: string}, quantity: {type: number}, price: {type: number}}}}
+        total: {type: number}
+        status: {type: string, enum: [draft, sent, paid, void]}
+        amountPaid: {type: number}
+        createdBy: {$ref: '#/components/schemas/User'}
+    SsoConfig:
+      type: object
+      properties: {issuer: {type: string}, clientId: {type: string}, clientSecret: {type: string}, enabled: {type: boolean}}

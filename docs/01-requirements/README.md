@@ -2,13 +2,15 @@
 
 Turning the v1.0 scope into stories, abuse cases, security criteria, and an API contract, before design starts.
 
+**Learning with this?** Do the [P1 exercises](../../learn/p1/README.md) first. The documents below are the model answers.
+
 Note:
 In a real company you wouldn't write all of this alone. The product manager writes the stories, a tech lead writes the API contract, and AppSec adds abuse cases and security criteria and reviews the contract. On GarSec you play every role, but do the work in the same order and with the same hats on.
 
 | Document | What it holds |
 |---|---|
 | [`user-stories.md`](user-stories.md) | 34 stories in 16 epics, 65 abuse cases, 103 security criteria (including those added in P2) |
-| [`../../api/openapi.yaml`](../../api/openapi.yaml) | OpenAPI 3.1 contract: 54 paths, 68 operations, each with roles, rate-limit class, and audit event |
+| [`../../api/openapi.yaml`](../../api/openapi.yaml) | OpenAPI 3.1 contract: 56 paths, 70 operations, each with roles, rate-limit class, and audit event |
 | [`api-contract-review.md`](api-contract-review.md) | 13 findings on the first draft, against the OWASP API Security Top 10, and how each was fixed |
 | [`sensitive-flows.md`](sensitive-flows.md) | Rate-limit classes and agreed abuse thresholds for money, cost, and spam flows |
 | [`vendor-reviews.md`](vendor-reviews.md) | What goes to and comes back from the payment, tax, SMS, and email providers |

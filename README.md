@@ -18,7 +18,7 @@ GarSec is built for people learning Application Security and DevSecOps:
 2. **Learn as you go.** Each task has tips and resources for the parts you don't know yet.
 3. **Practise with feedback.** Do each task yourself, have an AI review it, then compare with a model answer.
 
-**[Start here](learn/README.md).** Guides exist for P2 so far.
+**[Start here](learn/README.md).** Guides exist for P0, P1 and P2 so far.
 
 ## Where things are
 

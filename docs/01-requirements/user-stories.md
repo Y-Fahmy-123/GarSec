@@ -1,5 +1,7 @@
 # Duebird v1.0 — User Stories, Abuse Cases, and Security Criteria
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-1-abuse-cases.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

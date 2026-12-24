@@ -23,10 +23,14 @@ You get three things from it:
 
 | Phase | What you do | Guides |
 |---|---|---|
-| P0 Inception | Classify data, choose a security baseline, agree how bugs are rated | Documents ready; guides to come |
-| P1 Requirements | Write abuse cases and testable security criteria | Documents ready; guides to come |
-| **P2 Architecture and threat modeling** | Review a design, test risky ideas, model threats, decide what to do | **[Start here](p2/README.md)** |
+| **P0 Inception** | Decide what matters, choose a security baseline, agree how bugs are rated | **[Start here](p0/README.md)** |
+| **P1 Requirements** | Write abuse cases and testable criteria, review an API draft | [P1 tasks](p1/README.md) |
+| **P2 Architecture and threat modeling** | Review a design, test risky ideas, model threats, decide what to do | [P2 tasks](p2/README.md) |
 | P3 to P8 | Pipeline, code review, testing, release, operations, maintenance | Later |
+
+Do them in order if you can: each phase uses the one before. If you only want to practise one skill, you can start anywhere. The finished documents of the earlier phases are there for you to use.
+
+Some tasks include a **meeting**, played by an AI. See [working with AI colleagues](ai-colleagues.md).
 
 ## What you need
 

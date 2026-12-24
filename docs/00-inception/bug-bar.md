@@ -1,5 +1,7 @@
 # Duebird — Bug Bar
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p0/task-5-rate-and-accept.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |
