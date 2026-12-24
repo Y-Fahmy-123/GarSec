@@ -1,5 +1,7 @@
 # ADR-001: Duebird never handles payment card data
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p0/task-3-design-out-a-risk.md) first.
+
 | | |
 |---|---|
 | Status | Accepted |

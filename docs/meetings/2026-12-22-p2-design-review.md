@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Attendees | Karim Hassan (tech lead), Youssef Fahmy (AppSec), Omar Nabil (engineering manager), Mariam Adel (product manager, for items 3 and 4) |
+| Attendees | Karim Hassan (tech lead), Youssef Fahmy (AppSec), Omar Nabil (engineering manager), Hazem Wael (product manager, for items 3 and 4) |
 | Purpose | Agree what changes in ADR-002 to ADR-009 before they're accepted |
 | Pre-read | [`architecture-review.md`](../02-design/architecture-review.md) |
 
@@ -20,8 +20,8 @@ On 005-F1 he said he had read "automatically link" as a convenience setting and 
 |---|---|---|---|---|
 | 1 | 003-F1: OPA fails open | Deny when OPA doesn't answer | Karim: a slow policy engine would then take the whole product down, and he gets the call. 50 ms is also tight on a busy laptop. | **Agreed, with his fix to the timeout.** Deny and return 503, but the timeout goes to 250 ms and OPA moves next to the API on a local socket. Failing closed on a 50 ms limit really would have caused outages. |
 | 2 | 002-F1: worker bypasses row-level security | Remove `BYPASSRLS`; one transaction per organization | Karim: the nightly run might become too slow; nobody has measured it. He also argued Medium, because it needs a second bug. | **Agreed, if the numbers hold.** Spike 1 measures it. Omar kept it at **High**: the worker handles untrusted content, so the second bug is likely. |
-| 3 | 005-F2: a tenant's sign-in provider opens other tenants | A session from tenant A's provider only opens A | Mariam: the pilot customer **is** an accounting firm working for 12 businesses. They would have to sign in 12 times. | **Changed.** Opening another organization asks for the user's own Duebird MFA code, once per session. Whoever controls the provider can't produce that code, so the attack still fails. AppSec added one condition: MFA can't be set up from such a session, or the attacker would register their own. AppSec's version was safe but unusable for the first customer. |
-| 4 | 005-F5: session length | 12 hours idle, 14 days at most | Mariam: people would sign in every morning. Karim: refunds already need a fresh MFA check. | **AppSec conceded.** Members: 3 days idle, 30 days at most. Staff limits stay as proposed (30 minutes, 8 hours). The MFA check protects the money. |
+| 3 | 005-F2: a tenant's sign-in provider opens other tenants | A session from tenant A's provider only opens A | Hazem: the pilot customer **is** an accounting firm working for 12 businesses. They would have to sign in 12 times. | **Changed.** Opening another organization asks for the user's own Duebird MFA code, once per session. Whoever controls the provider can't produce that code, so the attack still fails. AppSec added one condition: MFA can't be set up from such a session, or the attacker would register their own. AppSec's version was safe but unusable for the first customer. |
+| 4 | 005-F5: session length | 12 hours idle, 14 days at most | Hazem: people would sign in every morning. Karim: refunds already need a fresh MFA check. | **AppSec conceded.** Members: 3 days idle, 30 days at most. Staff limits stay as proposed (30 minutes, 8 hours). The MFA check protects the money. |
 | 5 | 007-F4: malware scanning | Scan uploads before download | Karim: a scanner needs over 1 GB of memory, about as much as the rest of the worker side. | **Risk accepted (RA-003)**, Medium, 90 days, approved by Omar. |
 | 6 | 006-F1: separate renderer container | Move Chromium out of the worker | Karim: one more container to run. | **Agreed**, once he saw the memory moves rather than doubles. Spike 3 confirms it. |
 | 7 | 004-F3: second Redis | Split sessions from jobs | Karim: is it worth it? | **Agreed.** An idle Redis uses a few megabytes. |

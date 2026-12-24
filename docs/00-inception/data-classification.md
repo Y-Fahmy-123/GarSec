@@ -1,5 +1,7 @@
 # Duebird — Data Classification and Crown Jewels
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p0/task-2-classify-data.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

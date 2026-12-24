@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Attendees | Karim Hassan (tech lead), Youssef Fahmy (AppSec), Omar Nabil (engineering manager), Mariam Adel (product manager) |
+| Attendees | Karim Hassan (tech lead), Youssef Fahmy (AppSec), Omar Nabil (engineering manager), Hazem Wael (product manager) |
 | Purpose | Decide the four ADRs that were waiting for spikes |
 | Pre-read | [`spike-results/`](../02-design/spike-results/) |
 
@@ -24,7 +24,7 @@ AppSec's own compromise from the last meeting led to an account takeover. Three 
 | Option | For | Against | Outcome |
 |---|---|---|---|
 | Block the dangerous Keycloak actions one by one | Smallest change | We already missed one of the two. A Keycloak upgrade can add another. | Rejected |
-| Drop SSO from v1.0 | Safest | Mariam: a pilot customer signed because of it | Rejected |
+| Drop SSO from v1.0 | Safest | Hazem: a pilot customer signed because of it | Rejected |
 | Never link; keep provider identities in their own realm | The attack has nothing to take over | Karim: a third realm to configure. People who work across organizations sign in directly. | **Chosen** |
 
-Mariam checked the pilot accounting firm: their accountants already sign in directly, because they use the firm's email addresses and not their clients'. The new rule costs them nothing.
+Hazem checked the pilot accounting firm: their accountants already sign in directly, because they use the firm's email addresses and not their clients'. The new rule costs them nothing.

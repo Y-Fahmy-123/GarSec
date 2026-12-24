@@ -1,5 +1,7 @@
 # Duebird — API Contract Security Review
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-3-review-the-api.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

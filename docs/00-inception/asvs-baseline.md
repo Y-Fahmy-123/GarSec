@@ -1,5 +1,7 @@
 # Duebird — Security Requirements Baseline (OWASP ASVS 5.0, Level 2)
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p0/task-4-security-baseline.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |

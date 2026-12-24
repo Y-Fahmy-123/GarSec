@@ -1,9 +1,11 @@
 # Duebird — Sensitive Business Flows and Rate Limits
 
+> **Model answer.** Learning with GarSec? [Try it yourself](../../learn/p1/task-4-set-limits.md) first.
+
 | | |
 |---|---|
 | Version | 1.0 |
-| Owner | Mariam Adel (product manager) for thresholds; Youssef Fahmy (AppSec) for controls |
+| Owner | Hazem Wael (product manager) for thresholds; Youssef Fahmy (AppSec) for controls |
 | Status | Approved at P1 requirements review (2026-12-15) |
 | Last updated | 2026-12-23 |
 
