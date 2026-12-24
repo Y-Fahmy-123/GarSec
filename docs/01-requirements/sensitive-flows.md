@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 1.0 |
-| Owner | Mariam Adel (product manager) for thresholds; Youssef Fahmy (AppSec) for controls |
+| Owner | Hazem Wael (product manager) for thresholds; Youssef Fahmy (AppSec) for controls |
 | Status | Approved at P1 requirements review (2026-12-15) |
 | Last updated | 2026-12-15 |
 
