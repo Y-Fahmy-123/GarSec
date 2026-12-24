@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Version | 1.0 |
+| Version | 1.1 |
 | Author | Tech lead |
 | Reviewers | Youssef Fahmy (AppSec) |
-| Status | Agreed at the [design review](../meetings/2026-12-22-p2-design-review.md); four ADRs wait for their spikes |
-| Last updated | 2026-12-22 |
+| Status | Agreed at the [design review](../meetings/2026-12-22-p2-design-review.md) and [spike readout](../meetings/2026-12-23-p2-spike-readout.md) |
+| Last updated | 2026-12-23 |
 
 This document describes how Duebird v1.0 is built. Each significant choice has its own architecture decision record (ADR) in [`../adr/`](../adr/); this page shows how the pieces fit.
 
@@ -59,7 +59,7 @@ flowchart TB
     paypage[Payer pages<br/>static]
     api[API<br/>Express, Node.js 22]
     opa[OPA<br/>policy engine]
-    worker[Worker<br/>Python, Celery]
+    worker[Workers: general and money<br/>Python, Celery]
     renderer[Renderer<br/>Chromium, no outbound network]
     beat[Scheduler<br/>Celery beat]
     flower[Job dashboard<br/>Flower, staff network only]
@@ -70,7 +70,7 @@ flowchart TB
     rsess[(Redis: sessions<br/>and rate limits)]
     rjobs[(Redis: jobs)]
     minio[(MinIO<br/>object storage)]
-    kc[Keycloak 26<br/>customer and staff realms]
+    kc[Keycloak 26<br/>customer, SSO and staff realms]
   end
 
   browser --> caddy
@@ -105,7 +105,8 @@ flowchart TB
 | **Payer pages** | Invoice view and checkout start for payers; no session | API (`/v1/pay/*`) | ADR-001 |
 | **API** | REST API (`/v1`, `/internal/admin`), request validation against `api/openapi.yaml`, authorization through OPA, enqueues jobs | OPA, PostgreSQL, both Redis instances, MinIO, Keycloak, payment provider | ADR-003, ADR-005, ADR-008 |
 | **OPA** | Evaluates authorization policies written in Rego | — | ADR-003 |
-| **Worker** | Background jobs: PDF assembly, tax lookup, webhook delivery, reminders (email and SMS), nightly reports, exports, daily reconciliation | PostgreSQL, Redis (jobs), MinIO, renderer, vendors, customer endpoints | ADR-004, ADR-006, ADR-009 |
+| **General worker** | PDF assembly, tax lookup, webhook delivery, reminders (email and SMS), nightly reports, exports | PostgreSQL, Redis (jobs), MinIO, renderer, tax and SMS providers, email relay, customer endpoints | ADR-004, ADR-006, ADR-009 |
+| **Money worker** | Refunds and daily reconciliation; the only worker with the payment provider's key | PostgreSQL, Redis (jobs), payment provider | ADR-004, ADR-009 |
 | **Renderer** | Turns one HTML document into a PDF; holds no secrets | — | ADR-006 |
 | **Scheduler** | Triggers recurring jobs (reminders, nightly reports, reconciliation) | Redis (jobs) | ADR-004 |
 | **Job dashboard** | Flower UI for queued, running, and failed jobs; staff only | Redis (jobs) | ADR-008 |
@@ -113,7 +114,7 @@ flowchart TB
 | **Redis (sessions)** | Sessions and rate-limit counters; API only | — | ADR-004, ADR-005 |
 | **Redis (jobs)** | Celery broker and results | — | ADR-004 |
 | **MinIO** | Receipts, logos, PDFs, report outputs, exports | — | ADR-007 |
-| **Keycloak** | Password sign-in, MFA, brokering of tenant identity providers; separate staff realm | Tenant identity providers | ADR-005 |
+| **Keycloak** | Password sign-in, MFA, brokering of tenant identity providers. Three realms: customers, tenant SSO, staff. Has its own database and role on the PostgreSQL server | Tenant identity providers | ADR-005 |
 
 Mock vendors (payment, tax, SMS) and Mailpit run beside these in the training environment; they're described in `docs/01-requirements/vendor-reviews.md`.
 
@@ -124,7 +125,8 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | Table | Key columns | Notes |
 |---|---|---|
 | `organizations` | `id` (bigint), `public_id` (uuid), `name`, `plan`, `credit_balance`, `referral_code` | Credit balance in minor units |
-| `users` | `id`, `keycloak_sub`, `email`, `display_name` | One row per person across all organizations |
+| `users` | `id`, `email`, `display_name` | One row per person across all organizations |
+| `user_identities` | `user_id`, `realm`, `subject`, `provider`, `org_id` | How a person signs in. `org_id` is set for identities from a tenant's provider, and limits the session to that organization |
 | `memberships` | `org_id`, `user_id`, `role`, `mfa_deadline` | A user can belong to many organizations |
 | `invites` | `org_id`, `email`, `role`, `token_hash`, `expires_at`, `accepted_at` | |
 | `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `expires_at`, `revoked_at` | |
@@ -135,7 +137,7 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `amount_refunded`, `currency`, `status` | |
 | `refunds` | `org_id`, `payment_id`, `amount`, `status`, `idempotency_key`, `requested_by` | |
 | `credit_notes` | `org_id`, `invoice_id`, `amount`, `reason`, `idempotency_key`, `created_by` | |
-| `provider_events` | `event_id` (unique), `type`, `received_at`, `processed_at` | Idempotency for payment webhooks |
+| `provider_events` | `event_id` (unique), `type`, `raw_body`, `received_at`, `processed_at` | Runs each payment event once; the signed body is kept as evidence |
 | `attachments` | `org_id`, `invoice_id`, `storage_key`, `display_name`, `content_type`, `size` | |
 | `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_encrypted` | |
 | `webhook_deliveries` | `org_id`, `endpoint_id`, `event`, `attempt`, `status`, `next_attempt_at` | |
@@ -180,11 +182,11 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | ADR | Decision | Status |
 |---|---|---|
 | [ADR-001](../adr/ADR-001-no-card-data.md) | Duebird never handles card data | Accepted |
-| [ADR-002](../adr/ADR-002-multi-tenancy.md) | Shared database with row-level security per tenant | Proposed (spike 1) |
+| [ADR-002](../adr/ADR-002-multi-tenancy.md) | Shared database with row-level security per tenant | Accepted |
 | [ADR-003](../adr/ADR-003-authorization.md) | Authorization decisions in OPA | Accepted |
-| [ADR-004](../adr/ADR-004-job-queue.md) | Celery on Redis for background jobs | Proposed (spike 2) |
-| [ADR-005](../adr/ADR-005-identity-and-sessions.md) | Keycloak for identity; server-side sessions in Redis | Proposed (spike 4) |
-| [ADR-006](../adr/ADR-006-pdf-rendering.md) | Headless Chromium in its own container for PDFs | Proposed (spike 3) |
+| [ADR-004](../adr/ADR-004-job-queue.md) | Celery on Redis for background jobs | Accepted |
+| [ADR-005](../adr/ADR-005-identity-and-sessions.md) | Keycloak for identity; server-side sessions in Redis | Accepted |
+| [ADR-006](../adr/ADR-006-pdf-rendering.md) | Headless Chromium in its own container for PDFs | Accepted |
 | [ADR-007](../adr/ADR-007-file-storage.md) | MinIO with server-generated keys and pre-signed URLs | Accepted |
 | [ADR-008](../adr/ADR-008-staff-backoffice.md) | Staff backoffice in the main API; impersonation | Accepted |
 | [ADR-009](../adr/ADR-009-outbound-http.md) | One safe HTTP client for all outbound requests | Accepted |

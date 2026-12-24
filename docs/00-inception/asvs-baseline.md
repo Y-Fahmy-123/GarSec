@@ -27,9 +27,9 @@ The full list, with every Level 1 and 2 requirement, its status, the reason, and
 
 | Status | Meaning | Count |
 |---|---|---|
-| Applicable | Duebird's own code or configuration must meet it | 196 |
+| Applicable | Duebird's own code or configuration must meet it | 195 |
 | Applicable (Keycloak) | Met by Keycloak; Duebird verifies the configuration rather than writing code | 26 |
-| Risk accepted | Applicable but not fully met in v1.0; a time-limited acceptance is in the risk register | 5 |
+| Risk accepted | Applicable but not fully met in v1.0; a time-limited acceptance is in the risk register | 6 |
 | Not applicable | The feature it covers doesn't exist in Duebird; each one names the change that would make it applicable | 26 |
 | **Total** | | **253** |
 
@@ -38,7 +38,7 @@ The full list, with every Level 1 and 2 requirement, its status, the reason, and
 | Chapter | Total | Applicable | Keycloak | Risk accepted | Not applicable |
 |---|---|---|---|---|---|
 | V1 Encoding and Sanitization | 27 | 24 | 0 | 0 | 3 |
-| V2 Validation and Business Logic | 11 | 11 | 0 | 0 | 0 |
+| V2 Validation and Business Logic | 11 | 10 | 0 | 1 | 0 |
 | V3 Web Frontend Security | 19 | 18 | 0 | 0 | 1 |
 | V4 API and Web Service | 10 | 4 | 0 | 0 | 6 |
 | V5 File Handling | 9 | 7 | 0 | 1 | 1 |
@@ -60,10 +60,11 @@ The full list, with every Level 1 and 2 requirement, its status, the reason, and
 - **Whole chapters out of scope:** WebRTC (V17), GraphQL (V4.3), and WebSockets (V4.4), because Duebird has none of them. Native memory safety (V1.4) is out because Duebird runs on managed runtimes, with one exception: integer handling (V1.4.2) stays in, because money amounts are integers in minor units and overflow or rounding there is a money bug.
 - **Keycloak carries 26 requirements**, mostly password storage (V6.2) and the authorization-server side of OAuth (V10.4, V10.6). Delegating doesn't remove the risk: a misconfigured realm fails these requirements just as bad code would, so each is verified by configuration review.
 - **Narrowing scope on purpose:** uploads accept only JPEG, PNG, and PDF (removes XML and archive requirements); enterprise SSO is OIDC only (removes SAML replay); SMS is never used for sign-in codes. Each removed feature is a whole attack surface that doesn't need defending.
-- **Five risk acceptances, three decisions:**
+- **Six risk acceptances, four decisions:**
     - **RA-001, internal TLS (V12.3.1, V12.3.3, V12.3.4):** TLS terminates at the edge proxy; traffic between containers on the private network is plaintext. Running internal certificates for every service on a single laptop adds work and RAM for little gain in this environment.
     - **RA-002, deferred MFA for viewers (V6.3.3):** agreed at the P0 kickoff. Viewers can't change data or move money, and the product manager showed that forced MFA at signup hurts activation. See the risk register for limits and expiry.
     - **RA-003, malware scanning (V5.4.3):** added at the P2 design review. A scanner needs more memory than the single machine can spare.
+    - **RA-004, related amounts checked together (V2.2.3):** added by the P2 threat model. A refund and a credit note on the same invoice aren't compared.
 
 ## Keeping it current
 

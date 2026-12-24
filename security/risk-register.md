@@ -52,6 +52,54 @@ Accepted risks, under [`docs/00-inception/risk-acceptance-policy.md`](../docs/00
 | Expires on | 2027-03-22 (90-day maximum for Medium) |
 | Status | Active |
 
+### RA-004 — A credit note and a refund can both give back the same money
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CRN-1.3; threat T-MON-09; attack tree AT-1; AB-64 |
+| Severity | High. Direct financial loss for a tenant (bug bar definition and crown jewel 1). No CVSS score: every request is allowed, so nothing in CVSS describes it. |
+| Description | Refunds are capped by what was paid, and credit notes by the invoice total. Each rule is right, but nothing adds them up. On a paid invoice of 1,000, an accountant can issue a credit note of 1,000, which becomes customer credit, and also refund 1,000. |
+| Reason for accepting | A correct fix needs one ledger of everything given back per invoice, shared by refunds, credit notes and customer credit. That changes the data model, and the product manager needs refunds and credit notes in the first release. |
+| Compensating controls | Refunds need MFA in the current session. At most 20 refunds and 50 credit notes a day per organization. Both are audited. **Reconciliation doesn't catch this,** because the provider's records and ours agree. |
+| Owner | Tech lead |
+| Approved by | Engineering manager and product manager (High: both required) |
+| AppSec recommendation | **Fix now.** Overruled. If accepted, add a daily report of invoices that have both a refund and a credit note. |
+| Accepted on | 2026-12-23 |
+| Expires on | 2027-01-22 (30-day maximum for High) |
+| Status | Active |
+
+### RA-005 — Referral credit can be farmed
+
+| Field | Value |
+|---|---|
+| Finding or requirement | AB-51; threat T-MON-11; attack tree AT-3; P1 review decision 1 |
+| Severity | Medium. Costs Duebird future revenue rather than cash, because credit can't be withdrawn. |
+| Description | A script signs up organizations with disposable emails, sends one invoice from each, and collects referral credit. Every request is legitimate. |
+| Reason for accepting | The product manager wants real data before adding friction to the launch growth experiment. |
+| Compensating controls | 5 signups per IP per hour; an alert at 50 signups an hour across the platform; weekly manual review of referral credit. |
+| Owner | Product manager |
+| Approved by | Engineering manager |
+| AppSec recommendation | Accept with conditions: cap credit per referrer per month |
+| Accepted on | 2026-12-23. Decided on 2026-12-15 but never recorded here, and approved then by the product manager alone, which the policy doesn't allow for Medium. |
+| Expires on | 2027-03-23 (90-day maximum for Medium) |
+| Status | Active |
+
+### RA-006 — Reminders can be sent to people who aren't customers
+
+| Field | Value |
+|---|---|
+| Finding or requirement | AB-45; threat T-WRK-14; P1 review decision 2 |
+| Severity | Low. Unwanted messages and harm to Duebird's sending reputation; no data exposed. |
+| Description | An organization can create a "customer" with anyone's phone number or email and send reminders to them. There's no way to opt out. |
+| Reason for accepting | An opt-out flow is planned with the email deliverability work. |
+| Compensating controls | 3 extra recipients per reminder; 200 SMS a day per organization; the recipient limit for new organizations (SC-INV-2.2). |
+| Owner | Product manager |
+| Approved by | Tech lead |
+| AppSec recommendation | Accept |
+| Accepted on | 2026-12-23. Decided on 2026-12-15 but never recorded here. |
+| Expires on | 2027-06-21 (180-day maximum for Low) |
+| Status | Active |
+
 ## Closed
 
 None yet.
