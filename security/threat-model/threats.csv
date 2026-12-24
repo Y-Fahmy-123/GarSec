@@ -65,6 +65,7 @@ T-MON-21,Money,P2 Payment event handler,element,D,"A flood of forged events dela
 T-MON-26,Money,"P3 Refunds, credit and referrals",element,T,"Negative, huge or fractional amounts overflow and produce a wrong total",High,Mitigate,SC-INV-1.1
 T-MON-27,Money,"P3 Refunds, credit and referrals",element,T,"A credit note is larger than its invoice, or a repeated request issues it twice, and creates spendable credit",High,Mitigate,"SC-CRN-1.1, SC-CRN-1.2"
 T-MON-28,Money,"P3 Refunds, credit and referrals",element,T R,An accountant voids a paid invoice to hide income,High,Mitigate,SC-INV-5.1
+T-MON-29,Money,"P3 Refunds, credit and referrals",element,S E,"A leaked integration key with the refund scope sends refunds, and no MFA check applies to it",High,Mitigate,"SC-RFD-1.4, SC-API-1.1"
 T-MON-22,Money,Provider → payment event handler,interaction,T,"The signature is checked over one form of the body, but the amount is read from another",High,Mitigate,SC-PAY-2.1
 T-MON-23,Money,Provider → payer's browser → pay page,interaction,S,"The payer opens the ""success"" address by hand, and the page tells the business the invoice is paid",Medium,Mitigate,ADR-001
 T-MON-24,Money,Refund handler → queue → refund job,interaction,T,"A refund is stopped by the daily limit or by staff after it was queued, and the job pays it anyway",High,Mitigate,SC-X.14

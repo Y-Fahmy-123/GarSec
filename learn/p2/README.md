@@ -15,6 +15,7 @@
 | 6 | [Draw attack trees](task-6-attack-trees.md) | Every way to reach an attacker's goal |
 | 7 | [Rank and decide](task-7-rank-and-decide.md) | Decisions, new requirements, accepted risks |
 | 8 | [Check your work](task-8-check-your-work.md) | What you missed, and why |
+| 9 | [Write the security test plan](task-9-security-test-plan.md) | How you'll know each requirement holds |
 
 Task 1, drafting the architecture, is the tech lead's. The numbers match the [phase plan](../../docs/02-design/README.md).
 

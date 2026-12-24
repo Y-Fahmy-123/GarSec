@@ -91,7 +91,7 @@ As an owner, I want to change roles and remove people, so that access matches wh
 - AB-63: An owner who has been demoted keeps using an API key they created.
 
 **Security criteria**
-- SC-ORG-3.1: Non-owners calling `updateMember` or `removeMember` get 404 or 403 and the attempt is logged. (V8.2.1, V16.3.2)
+- SC-ORG-3.1: Non-owners calling `updateMember` or `removeMember` get 404 and the attempt is logged. (V8.2.1, V16.3.2)
 - SC-ORG-3.2: A role change or removal ends all of that member's sessions immediately; removal also revokes API keys they created. (V7.4.2)
 - SC-ORG-3.3: Demoting an owner lists the API keys they created. Each is revoked unless the acting owner chooses to keep it. (V7.4.2, V8.2.1)
 
@@ -215,7 +215,7 @@ As an accountant, I want to keep my customers' contact and tax details, so that 
 - AB-20: A deleted customer's personal data lingers in exports and backups.
 
 **Security criteria**
-- SC-CUS-1.1: Viewers get 403 or 404 on all customer write operations. (V8.2.1)
+- SC-CUS-1.1: Viewers get 404 on all customer write operations. (V8.2.1)
 - SC-CUS-1.2: Deleting a customer removes personal fields everywhere except the name and tax ID on issued invoices, which are kept for legal records. (V14.2.4)
 
 ---
@@ -364,11 +364,13 @@ As an accountant, I want to refund all or part of a payment, so that I can resol
 **Abuse cases**
 - AB-34: Refunding more than was paid, through one large request or many small parallel ones.
 - AB-35: Refunding a payment that belongs to another organization.
+- AB-65: A leaked integration key with the refund scope sends refunds, and no MFA check applies.
 
 **Security criteria**
 - SC-RFD-1.1: Refund amount ≤ captured amount − earlier refunds, checked under a row lock on the payment. (V2.3.2, V2.3.4)
 - SC-RFD-1.2: The payment is loaded through the tenant-scoped repository; a payment of another organization returns 404. (V8.4.1)
-- SC-RFD-1.3: Requires MFA in the current session and an `Idempotency-Key`. (V2.3.3)
+- SC-RFD-1.3: From the web app, requires MFA in the current session. Always requires an `Idempotency-Key`. (V2.3.3)
+- SC-RFD-1.4: An API token can't do MFA, so refunds made with one are limited to 5 a day per organization and every one is emailed to the owners. (V2.3.2, V2.4.1)
 
 ---
 
@@ -410,7 +412,7 @@ As a business owner, I want invoices with my logo and correct tax, so that they 
 **Security criteria**
 - SC-PDF-1.1: Every value placed in the template, including every tax provider field, is HTML-escaped by the template engine's autoescape. (V1.2.1, V1.3.7)
 - SC-PDF-1.2: Tax provider responses are validated against a schema; unexpected fields are dropped, not rendered. (V2.2.1)
-- SC-PDF-1.3: The renderer runs with JavaScript disabled and no network access except Duebird's own asset host. (V13.2.5)
+- SC-PDF-1.3: The renderer runs with JavaScript disabled and no network access at all; logos and fonts are embedded in the page. (V13.2.5)
 
 Decision: logo by upload instead of URL removes an outbound request path entirely.
 
@@ -607,6 +609,6 @@ As a member, I want a fast web app, so that daily work is quick.
 | Epics | 16 |
 | Stories | 34 |
 | Stories labelled `security-impact` | 33 |
-| Abuse cases | 64 |
+| Abuse cases | 65 |
 | Abuse cases rejected by the product manager | 2 (AB-45, AB-51) |
-| Security criteria | 18 cross-cutting + 84 story-level |
+| Security criteria | 18 cross-cutting + 85 story-level |

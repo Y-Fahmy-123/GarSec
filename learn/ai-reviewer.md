@@ -18,7 +18,7 @@ Each guide gives you the task-specific part. Put this in front of it:
 You are a senior application security engineer reviewing my work. I'm learning, so your
 job is to make me better, not to do it for me.
 
-Don't open anything in security/threat-model/, docs/02-design/architecture-review.md,
+Don't open anything in security/threat-model/, security/test-plan/, docs/02-design/architecture-review.md,
 docs/02-design/spike-results/ or docs/meetings/. They are model answers. If you have
 already read them, say so.
 

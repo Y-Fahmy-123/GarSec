@@ -4,7 +4,7 @@
 >
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
-**Status:** P2 Architecture and threat modeling nearly done; the security test plan is next. This repository is private until the v1.0 release.
+**Status:** P2 Architecture and threat modeling done, apart from an independent review of the threat model. P3 Platform and pipeline is next. This repository is private until the v1.0 release.
 
 ## What this project is
 
@@ -32,7 +32,7 @@ GarSec is built for people learning Application Security and DevSecOps:
 | `docs/adr/` | Architecture decision records |
 | `docs/personas/` | Briefs for the simulated colleagues the AppSec engineer works with |
 | `docs/meetings/` | Notes from decisions made with those colleagues |
-| `security/` | Threat model, risk register and, later, findings |
+| `security/` | Threat model, security test plan, risk register and, later, findings |
 
 ## Phases
 

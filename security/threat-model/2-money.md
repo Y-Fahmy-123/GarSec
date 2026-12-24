@@ -60,7 +60,7 @@ Each cell is a threat number, or a letter for the reason there isn't one. `·` m
 | **E3** Accountant | Permission to send money back | 14 | · | 13 | · | · | · |
 | **P1** Pay page and checkout | Decides how much is charged | a | 05, 06 | b | 07 | c | d |
 | **P2** Payment event handler | The only code that may mark an invoice paid | e | 08 | f | g | 21 | h |
-| **P3** Refunds, credit and referrals | Decides how much is given back | 11 | 09, 10, 26, 27, 28 | 28 | i | j | 10, 12 |
+| **P3** Refunds, credit and referrals | Decides how much is given back | 11, 29 | 09, 10, 26, 27, 28 | 28 | i | j | 10, 12, 29 |
 | **P4** Refund job | Holds the payment provider's key | 15 | 15, 16 | k | 17 | l | 17 |
 | **P5** Reconciliation | The only check on everything else; reads across all organizations | m | n | o | 19 | 18 | p |
 | **D1** Money records | What was paid, refunded and credited | · | 20 | q | r | s | · |
@@ -96,6 +96,7 @@ Each cell is a threat number, or a letter for the reason there isn't one. `·` m
 | T-MON-26 | P3 | T | Negative, huge or fractional amounts overflow and produce a wrong total | High | Mitigate | SC-INV-1.1 |
 | T-MON-27 | P3 | T | A credit note is larger than its invoice, or a repeated request issues it twice, and creates spendable credit | High | Mitigate | SC-CRN-1.1, SC-CRN-1.2 |
 | T-MON-28 | P3 | T, R | An accountant voids a paid invoice to hide income | High | Mitigate | SC-INV-5.1 |
+| T-MON-29 | P3 | S, E | A leaked integration key with the refund scope sends refunds, and no MFA check applies to it | High | Mitigate | SC-RFD-1.4, SC-API-1.1 |
 
 ## Threats, per interaction
 

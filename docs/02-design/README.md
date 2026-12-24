@@ -14,7 +14,7 @@ The system gets its shape, then AppSec attacks that shape on paper before any co
 | 6 | Attack trees for money, referral abuse, and each crown jewel that exists so far | AppSec | Done: [attack trees](../../security/threat-model/attack-trees.md) |
 | 7 | Ranking, decisions, new security requirements, risk register | AppSec, with approvers | Done: [ranking](../../security/threat-model/ranking-and-decisions.md) |
 | 8 | Independent review of the threat model | Reviewer | Open. Self-checks done; needs someone who didn't write it |
-| 9 | Security test plan | AppSec | Next |
+| 9 | Security test plan | AppSec | Done: [test plan](../../security/test-plan/README.md) |
 
 | Document | What it holds |
 |---|---|

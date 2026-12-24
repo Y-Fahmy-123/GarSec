@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Version | 1.0 |
+| Version | 1.1 (T-MON-29 added while writing the test plan) |
 | Date | 2026-12-23 |
 | Author | AppSec |
 | Status | Complete for v1.0 design. Independent review still open |
@@ -20,7 +20,8 @@
 | [`5-worker-queue.md`](5-worker-queue.md) | … in background jobs |
 | [`attack-trees.md`](attack-trees.md) | … when small problems are combined |
 | [`ranking-and-decisions.md`](ranking-and-decisions.md) | **What are we doing about it, and did we do a good job?** |
-| [`threats.csv`](threats.csv) | All 148 threats, for sorting and tracking |
+| [Security test plan](../test-plan/README.md) | How we'll prove that each requirement holds |
+| [`threats.csv`](threats.csv) | All 149 threats, for sorting and tracking |
 
 ## Threat IDs
 

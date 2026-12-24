@@ -7,11 +7,11 @@
 | Area | Critical | High | Medium | Low | Total |
 |---|---|---|---|---|---|
 | [Tenant data](1-tenant-data.md) | 0 | 22 | 17 | 3 | 42 |
-| [Money](2-money.md) | 1 | 19 | 7 | 1 | 28 |
+| [Money](2-money.md) | 1 | 20 | 7 | 1 | 29 |
 | [Staff](3-staff.md) | 4 | 7 | 4 | 2 | 17 |
 | [Identity](4-identity.md) | 1 | 17 | 9 | 3 | 30 |
 | [Worker and queue](5-worker-queue.md) | 1 | 13 | 14 | 3 | 31 |
-| **Total** | **7** | **78** | **51** | **12** | **148** |
+| **Total** | **7** | **79** | **51** | **12** | **149** |
 
 Severity comes from the [bug bar](../../docs/00-inception/bug-bar.md), using the realistic worst result **if the control were missing**. It shows how much each control matters, not how unsafe the design is today.
 
@@ -48,7 +48,7 @@ All seven are mitigated by design. None can be accepted under our policy.
 
 | Decision | Count | Meaning here |
 |---|---|---|
-| Mitigate | 144 | A criterion, ADR or later phase handles it |
+| Mitigate | 145 | A criterion, ADR or later phase handles it |
 | Accept | 4 | In the [risk register](../risk-register.md) with an approver and an end date |
 
 Two threats were **eliminated** earlier, so they aren't in the list: card data never enters Duebird (ADR-001), and logos are uploaded rather than fetched from a URL (P1). Eliminating is the best answer when the product allows it.
@@ -62,7 +62,7 @@ Two threats were **eliminated** earlier, so they aren't in the list: card data n
 
 ## New requirements
 
-22 criteria that P1 didn't have. Each is in [`user-stories.md`](../../docs/01-requirements/user-stories.md).
+23 criteria that P1 didn't have. Each is in [`user-stories.md`](../../docs/01-requirements/user-stories.md).
 
 | Criterion | In short | Threats |
 |---|---|---|
@@ -84,6 +84,7 @@ Two threats were **eliminated** earlier, so they aren't in the list: card data n
 | SC-PAY-2.3 | Signed payment events are kept as evidence | T-MON-02 |
 | SC-PAY-3.2 | An alert when reconciliation doesn't run | T-MON-18, T-WRK-01 |
 | SC-CRN-1.3 | Everything given back is checked together (accepted as RA-004) | T-MON-09 |
+| SC-RFD-1.4 | Refunds with API tokens have their own low limit | T-MON-29 |
 | SC-WHK-1.3 | Webhook responses are never shown | T-WRK-27 |
 | SC-ADM-1.2 | Staff use passkeys | T-STF-01, T-STF-15 |
 | SC-ADM-1.3 | Keycloak's admin console isn't public | T-STF-02 |
@@ -102,7 +103,7 @@ Two threats were **eliminated** earlier, so they aren't in the list: card data n
 Checks run on the finished model:
 
 - **Every cell is answered.** 214 cells across five diagrams: each has a threat or a written reason.
-- **Every abuse case has a threat.** All 64 map to one. The first version missed 14 criteria from P1, such as leaked invites and amounts that overflow. This check found them.
+- **Every abuse case has a threat.** All 65 map to one. The first version missed 14 criteria from P1, such as leaked invites and amounts that overflow. This check found them.
 - **Every reference exists.** Each criterion, ADR, risk and ASVS number was looked up by a script.
 
 Problems it found in our own work:
@@ -110,5 +111,7 @@ Problems it found in our own work:
 1. **Two requirements disagreed.** One place capped credit notes at the *outstanding* balance, another at the *invoice total*. The double payout (T-MON-09) lives in that gap. The product manager confirmed that credit on paid invoices is wanted.
 2. **Two risks were accepted without being recorded.** AB-45 and AB-51 were rejected in P1, but never reached the risk register, and one had the wrong approver.
 3. **Our design meeting's compromise was unsafe.** Spike 4 broke it (T-IDN-05).
+
+4. **Refunds with an API key skipped the MFA rule** (T-MON-29). Writing the [test plan](../test-plan/README.md) found it, not the threat model: a key has no session, so "MFA in the current session" had no meaning for it.
 
 **Not done:** a review by someone who didn't write the model. One person's blind spots are in every part of it. If you do these exercises and find a threat that isn't here, you've done that review. Please open an issue.
