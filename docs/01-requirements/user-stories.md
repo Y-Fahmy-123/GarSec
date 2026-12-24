@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Version | 1.0 |
-| Owner | Mariam Adel (product manager) for stories; Youssef Fahmy (AppSec) for abuse cases and security criteria |
+| Owner | Hazem Wael (product manager) for stories; Youssef Fahmy (AppSec) for abuse cases and security criteria |
 | Status | Approved at P1 requirements review (2026-12-15) |
 | Last updated | 2026-12-23 (P2 threat model) |
 
