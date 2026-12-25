@@ -100,6 +100,86 @@ Accepted risks, under [`docs/00-inception/risk-acceptance-policy.md`](../docs/00
 | Expires on | 2027-06-21 (180-day maximum for Low) |
 | Status | Active |
 
+### RA-007 — Images deploy by a mutable tag, not a signature
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CICD-9.1; threat T-CICD-13, T-CICD-19; attack tree AT-7 (path D2) |
+| Severity | High (CVSS v4 7.5, `CVSS:4.0/AV:A/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:H/SA:N`). Changing what production runs is a pipeline-crown-jewel outcome, so the bug bar floor sets it at High, though the attacker needs push access to the registry first. |
+| Description | The cluster deploys whatever the `staging` or `release` tag points to. Anyone who can push to the registry moves the tag, and production runs their image, with no signature to check that the image came from a reviewed build. |
+| Reason for accepting | Signing needs a signing key, somewhere to keep it, and a verifier on every pull: about a week of work protecting a registry only our own runners can reach, for v1.0 on one machine. |
+| Compensating controls | The pipeline deploys by the exact image **digest** it built, recorded per deploy, not by the moving tag (mitigate-now, SC-CICD-9.1 in part). The registry is private and reachable only from the platform and cluster networks. |
+| Owner | Platform engineer |
+| Approved by | Engineering manager and product manager (High: both required) |
+| AppSec recommendation | Accept with conditions: deploy-by-digest is mandatory and non-negotiable; add signing before any multi-host or public deployment |
+| Accepted on | 2026-12-25 |
+| Expires on | 2027-01-24 (30-day maximum for High; one renewal allowed) |
+| Status | Active |
+
+### RA-008 — Pipeline logs are kept only in Gitea
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CICD-10.1; threat T-CICD-14 |
+| Severity | Medium (CVSS v4 5.3, `CVSS:4.0/AV:N/AC:L/AT:P/PR:H/UI:N/VC:N/VI:L/VA:N/SC:N/SI:L/SA:N`). Erasing the trail needs control of the forge already; it hides an intrusion rather than causing one. |
+| Description | Job logs and audit events live only inside Gitea. Someone who takes over the forge, or an admin account, can delete a run, a repository, or a log and erase how they got in. |
+| Reason for accepting | A tamper-proof log store is part of the monitoring work planned for P7, and adds a service and memory the single machine doesn't have for v1.0. |
+| Compensating controls | Gitea admin is held by two service accounts whose scope is being reduced (T-CICD-04); the forge is on the private network only. |
+| Owner | Platform engineer |
+| Approved by | Engineering manager |
+| AppSec recommendation | Accept with conditions: logs are forwarded to a store the pipeline's own accounts can't erase, as part of P7, before any production use beyond the pilot |
+| Accepted on | 2026-12-25 |
+| Expires on | 2027-03-25 (90-day maximum for Medium) |
+| Status | Active |
+
+### RA-009 — Self-registration stays open on the forge
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CICD-2.1; threat T-CICD-03 |
+| Severity | Medium (CVSS v4 5.1, `CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N`). An account alone grants no access; it's a starting point for other attacks, not an outcome. |
+| Description | Anyone who can reach the forge can create an account (checked: `DISABLE_REGISTRATION = false`). The account can then probe the forge and any attack surface that assumes only staff have logins. |
+| Reason for accepting | Single sign-on and managed accounts are a post-launch item; turning registration off now means hand-creating every account during the pilot. |
+| Compensating controls | A new account can read and write **nothing** until an owner adds it to a team (mitigate-now): no repository, no package, no secret. The forge is on the private network only. |
+| Owner | Platform engineer |
+| Approved by | Engineering manager |
+| AppSec recommendation | Accept with conditions: the empty-by-default rule is mandatory; close registration when SSO lands |
+| Accepted on | 2026-12-25 |
+| Expires on | 2027-03-25 (90-day maximum for Medium) |
+| Status | Active |
+
+### RA-010 — Runners are reused between jobs
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CICD-5.2 (defence-in-depth part); threat T-CICD-07 (residual) |
+| Severity | Medium (CVSS v4 5.0, `CVSS:4.0/AV:L/AC:L/AT:P/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N`). With the socket gone and secrets split, a reused runner leaks caches and leftover files between jobs, not production keys. |
+| Description | A runner keeps running between jobs and keeps its working files and caches. One job can leave something behind that the next job, perhaps from a different branch, picks up. |
+| Reason for accepting | A fresh runner per job loses the cache and makes every build slower. It's worth doing, but it's defence-in-depth once the Critical causes (the Docker socket and shared secrets, T-CICD-07) are fixed, which they are in this phase. |
+| Compensating controls | No host Docker socket (mitigate-now); build and deploy secrets are on separate runners (mitigate-now); build-job egress is limited (mitigate-now). |
+| Owner | Platform engineer |
+| Approved by | Engineering manager |
+| AppSec recommendation | Accept: move to ephemeral runners when build-cache sharing can be kept; low urgency once the socket and secret split are done |
+| Accepted on | 2026-12-25 |
+| Expires on | 2027-03-25 (90-day maximum for Medium) |
+| Status | Active |
+
+### RA-011 — Staging and production share one cluster
+
+| Field | Value |
+|---|---|
+| Finding or requirement | SC-CICD-7.3; threat T-CICD-16; [ADR-010](../docs/adr/ADR-010-kubernetes.md) |
+| Severity | High (CVSS v4 7.0, `CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:N/VC:H/VI:H/VA:N/SC:H/SI:H/SA:N`). A container escape or a cluster-admin mistake in staging reaches production; it needs a foothold in staging first, but the result crosses into the production crown jewel. |
+| Description | Staging and production are two namespaces in one single-node kind cluster, sharing one kernel and one control plane. A container escape in staging, or a mistake made with cluster-admin, affects production too. The namespace wall is weaker than a separate-cluster wall. |
+| Reason for accepting | ADR-010 already chose one cluster deliberately: a second cluster costs about 580 MB (measured) that the 16 GB machine doesn't have for v1.0. |
+| Compensating controls | Network policies deny all traffic between the two namespaces (mitigate-now, SC-CICD-7.3); each namespace has its own service accounts and secrets; no workload runs with cluster-admin; the [cluster proves its network policies work](../docs/adr/ADR-010-kubernetes.md) at creation. |
+| Owner | Platform engineer |
+| Approved by | Engineering manager and product manager (High: both required) |
+| AppSec recommendation | Accept with conditions: the staging-to-production boundary and what enforces it are named in the design; move to separate clusters before any multi-host deployment |
+| Accepted on | 2026-12-25 |
+| Expires on | 2027-01-24 (30-day maximum for High; one renewal allowed) |
+| Status | Active |
+
 ## Closed
 
 None yet.

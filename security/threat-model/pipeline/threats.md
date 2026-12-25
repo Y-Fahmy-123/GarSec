@@ -69,11 +69,13 @@ Each cell is a threat number, or a letter for the reason there isn't one. `·` m
 
 The product's own threats inside each namespace (tenant isolation, money, and so on) are in the [product threat model](../README.md). This file stops at the namespace boundary.
 
+> **T-CICD-01 was re-rated after step 3.** The threat model first rated it High. The bug bar lists "pushing code to production without review" as a **Critical** example, word for word, so it's Critical — which, under the [risk-acceptance policy](../../../docs/00-inception/risk-acceptance-policy.md), means it can't be accepted and had to be mitigated. See the [negotiation notes](../../../docs/meetings/2026-12-25-p3-risk-negotiation.md).
+
 ## Threats, per element
 
 | ID | Element | STRIDE | Threat | Severity | AppSec rec. | Handled by |
 |---|---|---|---|---|---|---|
-| T-CICD-01 | E1 | E | A developer pushes to a `release/*` branch, which deploys straight to production with no review. One person ships to production alone | High | Mitigate | SC-CICD-1.1 |
+| T-CICD-01 | E1 | E | A developer pushes to a `release/*` branch, which deploys straight to production with no review. One person ships to production alone | **Critical** | Mitigate | SC-CICD-1.1 |
 | T-CICD-02 | P1 | T | `main` requires one approval, but no passing-pipeline check is wired as required, so a change merges without a green build; admins bypass the rule entirely | High | Mitigate | SC-CICD-1.2 |
 | T-CICD-03 | E1, P1 | S, E | Self-registration is on (checked: `DISABLE_REGISTRATION = false`). A stranger makes an account on the internal forge and starts probing | Medium | Mitigate | SC-CICD-2.1 |
 | T-CICD-04 | P1 | S, E | `ci-bot` and `quality-bot` are **site admins**. A leak of either token is total control of the forge, the registry and every secret | High | Mitigate | SC-CICD-2.2 |
