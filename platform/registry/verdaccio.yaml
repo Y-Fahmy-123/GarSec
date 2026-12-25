@@ -1,0 +1,27 @@
+# Verdaccio — npm proxy and our private registry.
+# Secure edition: nobody is anonymous, and our own @duebird scope is never
+# fetched from an upstream (the root of the dependency-confusion lesson, T-CICD-11).
+storage: /verdaccio/storage
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    # No self-service account creation on the registry; accounts are made by an admin.
+    max_users: -1
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  '@duebird/*':
+    # Our own packages: authenticated access, and NEVER proxied to an upstream,
+    # so a public package can't shadow ours.
+    access: $authenticated
+    publish: $authenticated
+    unpublish: $authenticated
+    # note: no `proxy:` key on purpose.
+  '**':
+    access: $authenticated
+    publish: $authenticated
+    proxy: npmjs
+server:
+  keepAliveTimeout: 60
+log: { type: stdout, format: pretty, level: warn }
