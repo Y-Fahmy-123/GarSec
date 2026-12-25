@@ -9,6 +9,7 @@
 | # | Task | You produce |
 |---|---|---|
 | 1 | [Choose a component by testing it](task-1-choose-a-component.md) | A decision backed by evidence |
+| 2 | [Threat model the pipeline](task-2-threat-model-the-pipeline.md) | The pipeline's threats, with the OWASP CI/CD Top 10 |
 
 More tasks appear here as the phase moves on. The numbers match the [phase plan](../../docs/03-platform/README.md).
 

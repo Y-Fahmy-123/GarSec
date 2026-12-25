@@ -4,7 +4,7 @@
 >
 > **Training project.** Duebird is a fictional invoicing and payments SaaS, built in the open through a full secure software development lifecycle as a hands-on resource for people learning Application Security and DevSecOps. Duebird Inc. is not a real company.
 
-**Status:** P2 Architecture and threat modeling done, apart from an independent review of the threat model. P3 Platform and pipeline has started. This repository is private until the v1.0 release.
+**Status:** P2 Architecture and threat modeling done, apart from an independent review of the threat model. P3 Platform and pipeline is under way: platform design and pipeline threat model done. This repository is private until the v1.0 release.
 
 ## What this project is
 

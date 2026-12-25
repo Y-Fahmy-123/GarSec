@@ -7,8 +7,8 @@ Before the first feature, the team needs somewhere to commit, build and deploy. 
 | # | Step | Who | Status |
 |---|---|---|---|
 | 1 | [Platform design](platform-design.md) drafted; open choices settled by testing ([ADR-010](../adr/ADR-010-kubernetes.md), [ADR-011](../adr/ADR-011-file-store.md)) | Platform engineer | Draft ready |
-| 2 | Pipeline threat model: diagram, every credential and who needs it, STRIDE, the OWASP CI/CD Top 10, and an attack tree | AppSec | Next |
-| 3 | Meeting: what goes in now, what's accepted as a risk, what waits. Design 1.0 | AppSec and platform engineer | |
+| 2 | [Pipeline threat model](../../security/threat-model/pipeline/README.md): diagram, every credential and who needs it, STRIDE, the OWASP CI/CD Top 10, and [attack tree AT-7](../../security/threat-model/attack-trees.md#at-7--run-attacker-code-in-production) | AppSec | Done |
+| 3 | Meeting: what goes in now, what's accepted as a risk, what waits. Design 1.0 | AppSec and platform engineer | Next |
 | 4 | Build the platform: Gitea, runner, registries, cluster | Developers (Claude Code) | |
 | 5 | Code skeleton, and a pipeline that takes a hello-world service to staging | Developers (Claude Code) | |
 | 6 | Day-one controls: branch protection, required review, secret scanning, code and dependency scanning that only warns | AppSec and platform engineer | |
@@ -27,5 +27,5 @@ Before the first feature, the team needs somewhere to commit, build and deploy. 
 | T-WRK-13, ADR-006 | A small renderer image of our own, with its seccomp profile | 5 |
 | Spike 2 | Flower with the Redis access rules, and remote control off | 4 |
 | Test plan | Seven configuration tests: TC-X.18, TC-ADM-1.3, TC-ADM-3.1, DT-06, DT-08, DT-09, DT-11 | 7 |
-| Attack trees | A tree for crown jewel 4, the pipeline | 2 |
+| Attack trees | A tree for crown jewel 4, the pipeline | 2 — **done** ([AT-7](../../security/threat-model/attack-trees.md#at-7--run-attacker-code-in-production)) |
 | RA-001 | Decide about encryption between services before **2027-01-14** | 7 |
