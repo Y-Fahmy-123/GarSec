@@ -1,0 +1,138 @@
+# Duebird platform — the internal forge the team commits, builds and deploys through.
+# Built to platform design 1.0 (docs/03-platform/platform-design.md).
+#
+# This is the *secure edition*. The deliberately vulnerable training edition
+# lives on the `training` branch.
+#
+# Profiles let you run only what you need on a 16 GB machine:
+#   forge     Gitea — code, reviews, registry, secrets
+#   registry  Verdaccio + pypiserver — public-registry stand-ins
+#   mail      Mailpit — catches all outgoing email
+#   runners   build + deploy runners (defined in compose.runners.yaml)
+#
+# Nothing here listens on a public interface: every port is bound to 127.0.0.1.
+# Secrets come from the environment and the start fails if one is missing
+# (the ":?" syntax), so the platform can never fall back to a default password.
+#
+# PowerShell, from this folder:
+#   Copy-Item .env.example .env   # then fill it in once
+#   docker compose --profile forge --profile registry --profile mail up -d
+name: duebird-platform
+
+services:
+  # --- Gitea: the forge -----------------------------------------------------
+  forge:
+    image: gitea/gitea@sha256:619803f3608fee9d3689e7747343f09ca341230a0c32122740802609b097fa3d  # 28.5.0
+    profiles: [forge]
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__ROOT_URL: http://localhost:3000/
+      GITEA__server__DOMAIN: localhost
+      GITEA__server__SSH_PORT: "2222"
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: forge-db:5432
+      GITEA__database__NAME: gitea
+      GITEA__database__USER: gitea
+      GITEA__database__PASSWD: ${FORGE_DB_PASSWORD:?set FORGE_DB_PASSWORD in .env}
+      # Decision from the P3 negotiation (RA-009): self-registration stays on,
+      # but a new account can read and write nothing until an owner adds it to
+      # a team. The "empty room" is enforced by the two settings below.
+      GITEA__service__DISABLE_REGISTRATION: "false"
+      GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION: "false"
+      GITEA__service__DEFAULT_ORG_VISIBILITY: private
+      GITEA__repository__DEFAULT_PRIVATE: "true"
+      GITEA__repository__DEFAULT_PUSH_CREATE_PRIVATE: "true"
+      # Actions on; packages (our registry) on.
+      GITEA__actions__ENABLED: "true"
+      GITEA__packages__ENABLED: "true"
+      # Mail through Mailpit, so nothing leaves the machine.
+      GITEA__mailer__ENABLED: "true"
+      GITEA__mailer__PROTOCOL: smtp
+      GITEA__mailer__SMTP_ADDR: mail
+      GITEA__mailer__SMTP_PORT: "1025"
+      GITEA__mailer__FROM: duebird-forge@localhost
+    networks: [platform]
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - forge-data:/data
+    depends_on:
+      forge-db:
+        condition: service_healthy
+    mem_limit: 512m
+    restart: unless-stopped
+
+  forge-db:
+    image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93  # 16.16-alpine
+    profiles: [forge]
+    environment:
+      POSTGRES_DB: gitea
+      POSTGRES_USER: gitea
+      POSTGRES_PASSWORD: ${FORGE_DB_PASSWORD:?set FORGE_DB_PASSWORD in .env}
+    networks: [platform]
+    # No published port: the database is reachable only on the platform network.
+    volumes:
+      - forge-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gitea -d gitea"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # --- Public-registry stand-ins -------------------------------------------
+  # Verdaccio proxies npm; pypiserver stands in for PyPI. They exist so a build
+  # never reaches the real public registries, and so the dependency-confusion
+  # lesson (T-CICD-11) has somewhere to play out.
+  npm-registry:
+    image: verdaccio/verdaccio@sha256:246ec50392b5c89f78fd1b8670d047d264ee1ea392963b1b970309e57ece8b5a  # 7.2.0
+    profiles: [registry]
+    networks: [platform]
+    ports:
+      - "127.0.0.1:4873:4873"
+    volumes:
+      - ./registry/verdaccio.yaml:/verdaccio/conf/config.yaml:ro
+      - npm-registry-data:/verdaccio/storage
+    mem_limit: 256m
+    restart: unless-stopped
+
+  pypi-registry:
+    image: pypiserver/pypiserver@sha256:038126afe344248e83f938c1fd889a064c683322074373636821099a721f1fcf  # 2.4.3
+    profiles: [registry]
+    # -a update: writes need auth; -P htpasswd: who may write.
+    command: run -a update -P /data/.htpasswd --hash-algo sha256 /data/packages
+    networks: [platform]
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - pypi-registry-data:/data/packages
+      - ./registry/pypi.htpasswd:/data/.htpasswd:ro
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # --- Mailpit: catches all mail -------------------------------------------
+  mail:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721  # v1.35.1
+    profiles: [mail, forge]
+    networks: [platform]
+    ports:
+      - "127.0.0.1:8025:8025"   # web UI
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    mem_limit: 128m
+    restart: unless-stopped
+
+networks:
+  platform:
+    name: duebird-platform
+
+volumes:
+  forge-data:
+  forge-db-data:
+  npm-registry-data:
+  pypi-registry-data:
