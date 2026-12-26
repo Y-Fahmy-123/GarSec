@@ -4,9 +4,14 @@ import { createKeycloak } from "./auth/keycloak.js";
 import { createTokenVerifier } from "./auth/tokens.js";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
+import { createPaymentEvents } from "./db/payment-events.js";
 import { createPool } from "./db/pool.js";
 import { createPublicClient, createSafeClient } from "./http/safe-client.js";
+import { createPublisher } from "./jobs/publisher.js";
+import { log } from "./log.js";
 import { createMailer } from "./mail/mailer.js";
+import { createProvider } from "./payments/provider.js";
+import { createReconciliationWatchdog } from "./payments/watchdog.js";
 import { createRedisStore } from "./ratelimit/redis-store.js";
 
 const config = loadConfig();
@@ -14,11 +19,20 @@ const version = process.env.DUEBIRD_VERSION || "dev";
 const environment = process.env.DUEBIRD_ENV || "local";
 
 const pool = createPool(config.databaseUrl);
+const paymentsPool = createPool(config.paymentsDatabaseUrl);
+const database = createDatabase(pool);
 const keycloakHttp = createSafeClient({ allowedOrigins: [config.keycloak.url], internal: true });
+// Only the mock may live on a private address without TLS (ADR-009).
+const providerHttp = createSafeClient({ allowedOrigins: [config.payments.url], internal: config.payments.isMock });
 const rateLimitStore = createRedisStore(config.redisUrl);
+const jobs = createPublisher(config.jobsRedisUrl);
 
 const app = createApp({
-  database: createDatabase(pool),
+  database,
+  paymentEvents: createPaymentEvents(paymentsPool),
+  webhookSecrets: config.payments.webhookSecrets,
+  provider: createProvider(config.payments, providerHttp),
+  jobs,
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
   verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),
   mailer: createMailer(config.mail),
@@ -33,8 +47,13 @@ const app = createApp({
 const server = app.listen(config.port, () =>
   console.log(`duebird-api listening on ${config.port} (${environment}, ${version})`));
 
+const stopWatchdog = createReconciliationWatchdog({ database, log }).start();
+
 // Finish open requests when Kubernetes replaces the pod.
 process.on("SIGTERM", () => server.close(() => {
+  stopWatchdog();
   rateLimitStore.close();
+  jobs.close();
   pool.end();
+  paymentsPool.end();
 }));

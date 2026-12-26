@@ -37,6 +37,28 @@ function trustedProxies(value = "") {
   return entries;
 }
 
+// The payment provider. This service never gets the key that reads payments
+// (SC-X.18), so finding it here is a mistake that stops the start.
+function payments(env, required, appUrl) {
+  if (env.PAYMENT_PROVIDER_KEY) throw new Error("PAYMENT_PROVIDER_KEY belongs to worker-money only");
+  const url = new URL(required("PAYMENT_PROVIDER_URL"));
+  const isMock = env.PAYMENT_PROVIDER_IS_MOCK === "true";
+  if (!isMock && url.protocol !== "https:") throw new Error("PAYMENT_PROVIDER_URL must be https, except for the mock");
+  // Two while the secret is being changed, so no event is lost (ADR-001).
+  const webhookSecrets = required("PAYMENT_WEBHOOK_SECRETS").split(",").map((secret) => secret.trim()).filter(Boolean);
+  if (webhookSecrets.length === 0 || webhookSecrets.some((secret) => secret.length < 32)) {
+    throw new Error("PAYMENT_WEBHOOK_SECRETS needs at least 32 characters each");
+  }
+  return {
+    url: url.origin,
+    isMock,
+    checkoutKey: required("PAYMENT_CHECKOUT_KEY"),
+    checkoutOrigin: new URL(required("PAYMENT_CHECKOUT_URL")).origin, // the page payers are sent to
+    payUrl: (env.PAY_URL || appUrl).replace(/\/+$/, ""),
+    webhookSecrets,
+  };
+}
+
 export function loadConfig(env = process.env) {
   const required = reader(env);
   const keycloakUrl = required("KEYCLOAK_URL").replace(/\/+$/, "");
@@ -49,7 +71,11 @@ export function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT || 8080),
     databaseUrl: withPassword(required("DATABASE_URL"), required("DATABASE_PASSWORD")),
+    // For the payment event handler alone: its role records payments.
+    paymentsDatabaseUrl: withPassword(required("PAYMENTS_DATABASE_URL"), required("PAYMENTS_DATABASE_PASSWORD")),
     redisUrl: withPassword(required("REDIS_URL"), required("REDIS_PASSWORD")),
+    jobsRedisUrl: withPassword(required("JOBS_REDIS_URL"), required("JOBS_REDIS_PASSWORD")),
+    payments: payments(env, required, appUrl),
     // Addresses or subnets of the edge proxy, comma-separated. Only these may
     // name the client in X-Forwarded-For; when empty, the header is ignored.
     trustedProxies: trustedProxies(env.TRUSTED_PROXIES),

@@ -2,14 +2,17 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import { createCallerResolver } from "./auth/callers.js";
 import { createAuth } from "./auth/middleware.js";
-import { validateBody, validatePath, validateQuery } from "./contract.js";
+import { createValidator, refuseBody, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
 import { OutboundError } from "./http/safe-client.js";
 import { createInvoices } from "./invoices/invoices.js";
+import { createSending } from "./invoices/sending.js";
 import { describeError, log as defaultLog } from "./log.js";
 import { createMembers } from "./organizations/members.js";
 import { createSignup } from "./organizations/signup.js";
+import { createPaymentEventHandler } from "./payments/events.js";
+import { createPayPage } from "./payments/pay-page.js";
 import { createRateLimiter } from "./ratelimit/limiter.js";
 import { createDomains } from "./sso/domains.js";
 import { createSsoSettings } from "./sso/settings.js";
@@ -18,7 +21,7 @@ const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
-  database, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
+  database, paymentEvents, webhookSecrets, provider, jobs, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
   decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
@@ -40,7 +43,10 @@ export function createApp({
   const signup = createSignup({ database, keycloak, mailer, log });
   const members = createMembers({ database, keycloak, mailer, notifyOwners, log });
   const customers = createCustomers({ database, log });
-  const invoices = createInvoices({ database, log, taxRate });
+  const payPage = createPayPage({ database, provider, log });
+  const invoices = createInvoices({ database, payPage, log, taxRate });
+  const sending = createSending({ database, jobs, log });
+  const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
   const { identify, authenticate, authorize, authorizeGrant } = createAuth({
     verifyToken, resolveCaller: createCallerResolver({ database, domains }), log, decide,
   });
@@ -162,6 +168,30 @@ export function createApp({
   app.post("/v1/orgs/:orgId/invoices/:invoiceId/void", ...sensitive("voidInvoice"), handle(async (req, res) => {
     res.json(await invoices.void({ membership: req.membership, invoiceId: req.params.invoiceId, actor: actor(req) }, req.id));
   }));
+  app.post("/v1/orgs/:orgId/invoices/:invoiceId/send", ...sensitive("sendInvoice"), handle(async (req, res) => {
+    const { membership, params: { invoiceId } } = req;
+    await sending.request({ membership, invoiceId, sender: req.caller.user }, req.id);
+    // Still a draft: the worker issues it when the email goes out.
+    res.status(202).json(await invoices.get({ membership, invoiceId }));
+  }));
+
+  // For payers, who have a link and no account (PAY-1).
+  const payer = [limit("public-auth"), validateQuery(), refuseBody];
+  app.get("/v1/pay/:payToken", ...payer, handle(async (req, res) => res.json(await payPage.view(req.params.payToken))));
+  app.post("/v1/pay/:payToken/checkout", ...payer, handle(async (req, res) => res.json(await payPage.checkout(req.params.payToken, req.id))));
+  // PDFs come with E9. Until then there is none to give, whatever the link.
+  app.get("/v1/pay/:payToken/pdf", ...payer, (_req, _res, next) => next(notFound()));
+  app.post("/v1/abuse-reports", limit("public-auth"), json, validateBody("AbuseReport"), handle(async (req, res) => {
+    await payPage.report(req.body, req.id);
+    res.status(202).end();
+  }));
+
+  // The body stays as the bytes that arrived: that's what is signed (SC-PAY-2.1).
+  app.post("/v1/webhooks/payments", limit("webhook-in"), express.raw({ type: () => true, limit: "64kb", inflate: false }),
+    handle(async (req, res) => {
+      await receivePaymentEvent({ rawBody: req.body, signature: req.get("provider-signature") }, req.id);
+      res.status(204).end();
+    }));
 
   app.use((_req, _res, next) => next(notFound()));
 

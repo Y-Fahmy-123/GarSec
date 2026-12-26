@@ -549,22 +549,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - reportToken
-              - reason
-              additionalProperties: false
-              properties:
-                reportToken:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
-                reason:
-                  type: string
-                  enum:
-                  - fake
-                  - unwanted
-                  - other
+              $ref: '#/components/schemas/AbuseReport'
       security: []
       responses:
         '202':
@@ -577,6 +562,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -1022,6 +1009,8 @@ paths:
       responses:
         '204':
           description: Deleted; issued invoices keep only the name and tax ID required for records
+        '409':
+          description: An invoice to this customer is being sent at this moment
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1219,14 +1208,18 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
-        '200':
-          description: Sent
+        '202':
+          description: The send is recorded, and the email goes out in the background. The invoice stays a draft until then
+            and can't be changed meanwhile.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '409':
+          description: Not a draft, already being sent, or the customer has no email address
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1235,6 +1228,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1264,7 +1259,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Invoice'
         '409':
-          description: Invoice has payments; issue a credit note instead
+          description: Money was received for this invoice; issue a credit note instead
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1664,6 +1659,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1686,6 +1683,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CheckoutSession'
+        '409':
+          description: Nothing left to pay, or an earlier payment is being checked
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1694,6 +1693,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1725,6 +1726,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1756,6 +1759,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payment-provider
       x-rate-limit-class: webhook-in
@@ -2563,7 +2568,7 @@ components:
       type: apiKey
       in: header
       name: Provider-Signature
-      description: HMAC-SHA256 over timestamp and raw body.
+      description: '`t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">`. The provider signs again for every delivery.'
   parameters:
     orgId:
       name: orgId
@@ -3400,6 +3405,23 @@ components:
             $ref: '#/components/schemas/LineItem'
         status:
           type: string
+    AbuseReport:
+      type: object
+      required:
+      - reportToken
+      - reason
+      additionalProperties: false
+      properties:
+        reportToken:
+          type: string
+          minLength: 43
+          maxLength: 64
+        reason:
+          type: string
+          enum:
+          - fake
+          - unwanted
+          - other
     CheckoutSession:
       type: object
       properties:

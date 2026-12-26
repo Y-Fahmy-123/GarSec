@@ -1,5 +1,6 @@
 // The people and businesses an organization bills (CUS-1).
 import { badRequest, notFound } from "../errors.js";
+import { beingSent } from "../invoices/sending.js";
 
 // Every field a customer has in an answer (SC-X.6). Empty ones are left out.
 export const presentCustomer = (customer) => ({
@@ -43,7 +44,11 @@ export function createCustomers({ database, log }) {
     },
 
     async remove({ membership, customerId, actor }, requestId) {
-      if (!await database.withOrganization(membership, ({ customers }) => customers.remove(customerId))) throw notFound();
+      await database.withOrganization(membership, async ({ customers }) => {
+        const removed = await customers.remove(customerId);
+        if (!removed) throw notFound();
+        if (removed === "sending") throw beingSent();
+      });
       record("customer.deleted", { membership, actor }, customerId, requestId);
     },
   };

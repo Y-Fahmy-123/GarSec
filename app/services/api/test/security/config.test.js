@@ -7,6 +7,10 @@ const env = {
   DATABASE_URL: "postgres://duebird_api@postgres/duebird", DATABASE_PASSWORD: "x", REDIS_URL: "redis://duebird_api@redis", REDIS_PASSWORD: "x",
   KEYCLOAK_URL: "http://keycloak:8080", KEYCLOAK_REALM: "duebird", KEYCLOAK_SSO_REALM: "duebird-sso", KEYCLOAK_AUDIENCE: "duebird-api",
   KEYCLOAK_ISSUER: "https://auth.duebird.test/realms/duebird", KEYCLOAK_ADMIN_CLIENT_ID: "duebird-provisioner", KEYCLOAK_ADMIN_CLIENT_SECRET: "x",
+  PAYMENTS_DATABASE_URL: "postgres://duebird_payments@postgres/duebird", PAYMENTS_DATABASE_PASSWORD: "x",
+  JOBS_REDIS_URL: "redis://duebird_api@redis-jobs", JOBS_REDIS_PASSWORD: "x",
+  PAYMENT_PROVIDER_URL: "https://api.provider.test", PAYMENT_CHECKOUT_URL: "https://checkout.provider.test", PAYMENT_CHECKOUT_KEY: "x",
+  PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)}, ${"b".repeat(32)}`,
   APP_URL: "https://app.duebird.test", SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_FROM: "no-reply@duebird.test",
 };
 
@@ -31,4 +35,13 @@ test("every other setting is required", () => {
   for (const name of Object.keys(env).filter((key) => key !== "KEYCLOAK_ISSUER")) {
     assert.throws(() => loadConfig({ ...env, [name]: "" }), new RegExp(name));
   }
+});
+
+test("the API doesn't start with the key that reads payments, a short webhook secret, or plain HTTP to a real provider", () => {
+  assert.equal(loadConfig(env).payments.webhookSecrets.length, 2);
+  for (const [change, message] of [
+    [{ PAYMENT_PROVIDER_KEY: "x" }, /worker-money/], [{ PAYMENT_WEBHOOK_SECRETS: "short" }, /PAYMENT_WEBHOOK_SECRETS/],
+    [{ PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)},b` }, /PAYMENT_WEBHOOK_SECRETS/], [{ PAYMENT_PROVIDER_URL: "http://mock:8080" }, /https/],
+  ]) assert.throws(() => loadConfig({ ...env, ...change }), message);
+  assert.equal(loadConfig({ ...env, PAYMENT_PROVIDER_URL: "http://mock:8080", PAYMENT_PROVIDER_IS_MOCK: "true" }).payments.isMock, true);
 });

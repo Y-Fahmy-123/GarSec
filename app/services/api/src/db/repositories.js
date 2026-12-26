@@ -8,6 +8,9 @@ const MEMBER = `m.public_id AS "publicId", m.user_id AS "userId", m.role, m.crea
 const CUSTOMER = `c.public_id AS "publicId", c.name, c.email, c.phone, c.address, c.tax_id AS "taxId",
   c.credit_balance AS "creditBalance", c.created_at AS "createdAt"`;
 
+const CHECKOUT = `s.id, s.public_id AS "publicId", s.provider_session_id AS "providerSessionId", s.amount, s.currency, s.status,
+  s.redirect_url AS "redirectUrl", s.expires_at <= now() AS "isOver"`;
+
 const INVOICE = `i.id, i.public_id AS "publicId", i.number, i.status, i.currency, i.subtotal, i.tax, i.total,
   i.amount_paid AS "amountPaid", i.amount_credited AS "amountCredited", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
   i.notes, i.created_at AS "createdAt", u.public_id AS "creatorPublicId", u.display_name AS "creatorDisplayName",
@@ -165,10 +168,19 @@ export function createRepositories(query, { organizationId }) {
         [organizationId, customerId, name, email, phone, address, taxId]),
       // Issued invoices keep the name and tax ID, and nothing else survives
       // (SC-CUS-1.2). The foreign key empties customer_id on every invoice.
+      // "sending" if an email to them is going out at this moment: that invoice
+      // is about to be issued, and must keep the name. Roll back then.
       async remove(customerId) {
         const customer = await first(
           "SELECT id FROM customers WHERE organization_id = $1 AND public_id = $2 FOR UPDATE", [organizationId, customerId]);
         if (!customer) return false;
+        // The addresses go too. A queued send without one is cancelled.
+        const { rows: sends } = await query(
+          `UPDATE invoice_sends s SET recipient = NULL FROM invoices i
+            WHERE s.organization_id = $1 AND i.organization_id = $1 AND i.id = s.invoice_id AND i.customer_id = $2
+            RETURNING s.status`,
+          [organizationId, customer.id]);
+        if (sends.some(({ status }) => status === "sending")) return "sending";
         await query(
           `UPDATE invoices i SET customer_name = c.name, customer_tax_id = c.tax_id, updated_at = now()
              FROM customers c
@@ -240,15 +252,89 @@ export function createRepositories(query, { organizationId }) {
             lineItems.map((item) => item.unitAmount)]);
       },
       // Null if it isn't allowed: money that was received, even if it was given
-      // back since, rules it out (SC-INV-5.1). A payment that failed or never
-      // finished doesn't. Lock the invoice first.
+      // back since, rules it out (SC-INV-5.1). So does a payment that waits for a
+      // person to look at it. One that failed or never finished doesn't. Lock the
+      // invoice first.
       void: (id) => first(
         `UPDATE invoices i SET status = 'void', updated_at = now()
           WHERE i.organization_id = $1 AND i.id = $2 AND i.status IN ('draft', 'sent')
             AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = $1 AND p.invoice_id = i.id
                               AND p.status IN ('succeeded', 'refunded', 'partially_refunded'))
+            AND NOT EXISTS (SELECT 1 FROM checkout_sessions s
+                             WHERE s.organization_id = $1 AND s.invoice_id = i.id AND s.status = 'held')
           RETURNING i.id`,
         [organizationId, id]),
+    },
+    sends: {
+      // Queued or going out: until that ends, the invoice stays as it was approved.
+      active: (invoiceId) => first(
+        "SELECT id FROM invoice_sends WHERE organization_id = $1 AND invoice_id = $2 AND status IN ('queued', 'sending')",
+        [organizationId, invoiceId]),
+      latest: (invoiceId) => first(
+        "SELECT status, uncertain FROM invoice_sends WHERE organization_id = $1 AND invoice_id = $2 ORDER BY id DESC LIMIT 1",
+        [organizationId, invoiceId]),
+      // How many people a new organization has emailed in the last day, counting
+      // `recipient`. Null once one of its invoices is paid (SC-INV-2.2). Locks the
+      // organization, so requests at the same moment can't each pass. An address
+      // that was deleted still counts, as one of its own.
+      async recipientsToday(recipient) {
+        // nosemgrep: sql-without-organization -- this table's own ID is the organization
+        await query("SELECT id FROM organizations WHERE id = $1 FOR UPDATE", [organizationId]);
+        const { count } = await first(
+          `SELECT CASE WHEN EXISTS (SELECT 1 FROM invoices WHERE organization_id = $1 AND status = 'paid') THEN NULL ELSE
+              (SELECT count(DISTINCT lower(recipient)) FILTER (WHERE lower(recipient) <> lower($2))
+                      + count(*) FILTER (WHERE recipient IS NULL) + 1
+                 FROM invoice_sends WHERE organization_id = $1 AND requested_at > now() - interval '24 hours') END AS count`,
+          [organizationId, recipient]);
+        return count === null ? null : Number(count);
+      },
+      create: ({ invoiceId, requestedBy, recipient }) => first(
+        `INSERT INTO invoice_sends (organization_id, invoice_id, requested_by, recipient) VALUES ($1, $2, $3, $4)
+         RETURNING public_id AS "publicId"`,
+        [organizationId, invoiceId, requestedBy, recipient]),
+    },
+    payLinks: {
+      // The one invoice a link opens, while there is something to pay. Locked, so
+      // it can't be voided or paid until the transaction ends.
+      invoice: (tokenHash) => first(
+        `SELECT i.id, i.number, i.status, i.currency, i.total, i.amount_paid AS "amountPaid", i.amount_credited AS "amountCredited",
+                to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate"
+           FROM pay_links l JOIN invoices i ON i.organization_id = $1 AND i.id = l.invoice_id
+          WHERE l.organization_id = $1 AND l.token_hash = $2 AND i.status IN ('sent', 'partially_paid') FOR UPDATE OF i`,
+        [organizationId, tokenHash]),
+      // A second report about the same message changes nothing.
+      async report(reportTokenHash, reason) {
+        await query(
+          `INSERT INTO abuse_reports (organization_id, pay_link_id, reason)
+           SELECT l.organization_id, l.id, $3 FROM pay_links l WHERE l.organization_id = $1 AND l.report_token_hash = $2
+           ON CONFLICT DO NOTHING`,
+          [organizationId, reportTokenHash, reason]);
+      },
+    },
+    // Lock the invoice before using these.
+    checkouts: {
+      current: (invoiceId) => first(
+        `SELECT ${CHECKOUT} FROM checkout_sessions s
+          WHERE s.organization_id = $1 AND s.invoice_id = $2 AND s.status IN ('creating', 'open', 'held')`,
+        [organizationId, invoiceId]),
+      reserve: ({ invoiceId, amount, currency }) => first(
+        `INSERT INTO checkout_sessions AS s (organization_id, invoice_id, amount, currency) VALUES ($1, $2, $3, $4)
+         RETURNING ${CHECKOUT}`,
+        [organizationId, invoiceId, amount, currency]),
+      // Null if it was closed while the provider was answering. The same answer
+      // twice is fine: two requests can finish one reservation.
+      open: (id, { providerSessionId, redirectUrl, expiresAt }) => first(
+        `UPDATE checkout_sessions AS s SET provider_session_id = $3, redirect_url = $4, expires_at = $5,
+                status = CASE WHEN s.status = 'creating' THEN 'open' ELSE s.status END, updated_at = now()
+          WHERE s.organization_id = $1 AND s.id = $2 AND (s.status = 'creating' OR s.provider_session_id = $3)
+          RETURNING ${CHECKOUT}`,
+        [organizationId, id, providerSessionId, redirectUrl, expiresAt]),
+      async end(id, status) {
+        await query(
+          `UPDATE checkout_sessions SET status = $3, updated_at = now()
+            WHERE organization_id = $1 AND id = $2 AND status IN ('creating', 'open')`,
+          [organizationId, id, status]);
+      },
     },
     sso: {
       get: () => first(
