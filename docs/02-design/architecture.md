@@ -132,12 +132,16 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `expires_at`, `revoked_at` | |
 | `customers` | `org_id`, `name`, `email`, `phone`, `address`, `tax_id`, `credit_balance` | Personal data of payers |
 | `invoices` | `org_id`, `customer_id`, `number`, `status`, `subtotal`, `tax`, `total`, `amount_paid`, `amount_credited`, `due_date`, `created_by` | |
-| `pay_tokens` | `org_id`, `invoice_id`, `token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
+| `invoice_sends` | `org_id`, `invoice_id`, `requested_by`, `recipient`, `status`, `next_attempt_at` | An authorized send. The job names this row, and the worker acts on it |
+| `pay_links` | `org_id`, `invoice_id`, `send_id`, `token_hash`, `report_token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
 | `line_items` | `org_id`, `invoice_id`, `description`, `quantity`, `unit_amount` | |
 | `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `amount_refunded`, `currency`, `status` | |
 | `refunds` | `org_id`, `payment_id`, `amount`, `status`, `idempotency_key`, `requested_by` | |
 | `credit_notes` | `org_id`, `invoice_id`, `amount`, `reason`, `idempotency_key`, `created_by` | |
-| `provider_events` | `event_id` (unique), `type`, `raw_body`, `received_at`, `processed_at` | Runs each payment event once; the signed body is kept as evidence |
+| `abuse_reports` | `org_id`, `pay_link_id`, `reason` | From the link in every invoice email |
+| `checkout_sessions` | `org_id`, `invoice_id`, `provider_session_id`, `amount`, `currency`, `status` | At most one open per invoice; events must match it |
+| `provider_events` | `event_id` (unique), `type`, `raw_body`, `signature`, `held_reason`, `received_at` | Runs each payment event once; the signed body is kept as evidence for 13 months |
+| `reconciliation_runs`, `reconciliation_findings` | `run_date` (unique), `finished_at`; `kind`, `provider_payment_id` | One finished comparison a day, and its differences |
 | `attachments` | `org_id`, `invoice_id`, `storage_key`, `display_name`, `content_type`, `size` | |
 | `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_encrypted` | |
 | `webhook_deliveries` | `org_id`, `endpoint_id`, `event`, `attempt`, `status`, `next_attempt_at` | |
@@ -156,8 +160,11 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 |---|---|---|---|
 | `duebird_migrator` | Migrations only | Owner | DDL |
 | `duebird_api` | API | Enforced; the API sets `app.current_org` at the start of each transaction | Read and write on tenant tables; insert-only on `audit_events` |
-| `duebird_worker` | Worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
-| `duebird_recon` | Reconciliation job | Bypassed | Read-only on `payments` and `refunds` |
+| `duebird_payments` | The API's payment event handler only, on its own connections | Enforced; `provider_events` has no single owner, so its policies name this role | The only role that adds payments or marks an invoice paid |
+| `duebird_worker` | General worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
+| `duebird_recon` | Money worker | Enforced. A policy of its own lets it read every organization's `payments`, instead of `BYPASSRLS` | Read-only on `payments` (and `refunds`, once they exist) and `provider_events`; may delete events older than 13 months; writes its own runs and findings |
+
+A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).
 
 ## Main request path
 

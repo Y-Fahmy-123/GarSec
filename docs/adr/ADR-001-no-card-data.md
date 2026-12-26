@@ -48,6 +48,10 @@ Duebird stores only the provider's session and payment IDs, the amount, currency
 - Duebird depends on the provider being available; payment is down when they are.
 - **Payment state now depends on trusting messages from outside.** The webhook and the provider's API responses become the path by which money moves in Duebird's records, so they inherit crown jewel 1's protection level.
 
+## Keys (added in sprint 3)
+
+The API creates checkouts, yet only the money worker may hold the provider's key (SC-X.18). So the provider issues two: a **checkout key** that can open and expire checkouts and nothing else, for the API, and the **full key**, which reads payments and will make refunds, for `worker-money`. A stolen checkout key can't read a payment or move money.
+
 ## Security requirements this decision creates
 
 1. **No card fields, ever:** no form field, API parameter, or log field that accepts card numbers. A static-analysis rule and a DAST check enforce it.

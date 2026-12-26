@@ -5,10 +5,12 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding).
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), and sprint 3: sending invoices, pay links, checkout and payment events.
+- [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices, `worker-money` reconciles payments, and a scheduler.
+- [`thirdparty/payment-provider`](thirdparty/payment-provider/) — a mock payment provider. No cards, no money.
 - `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
 - `compose.yaml` — the API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local use and `make e2e`.
-- `Makefile` — `make install|test|image SERVICE=api`, `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
+- `Makefile` — `make install|test|image SERVICE=api` (or `SERVICE=worker`, whose tests need Docker), `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
 
 ## Paved roads
 
@@ -21,6 +23,9 @@ Every feature uses these. `make test` fails if code goes around them.
 | Call another service | `createSafeClient` in `src/http/` | Listed origins only, no redirects. `internal: true` is for Duebird's own services only |
 | Call an address a customer gave | `createPublicClient` in `src/http/` | Public HTTPS addresses only |
 | Send email | `createMailer` in `src/mail/` | Plain text. Tokens go after the `#` in links |
+| Do work in the background | Record it in a table, commit, then `jobs.publish` in `src/jobs/`, with the row's ID only | The worker acts on the row, never on the job. It must be safe to run twice |
+| Record a payment | Only `src/payments/events.js`, through `src/db/payment-events.js` | No other code, and no other database role, can mark an invoice paid |
+| Raise an alert | `log(event, { alert: true, … })` | IDs and outcomes only |
 | Know who is calling | `authenticate` in `src/auth/`, then `req.caller` | Never take the organization from the request |
 | Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv` |
 | Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. `standard` counts the person. `sensitive` counts the organization: `limitOrganization`, after `authorize` |
@@ -38,6 +43,8 @@ curl -i localhost:8080/v1/signup -H 'content-type: application/json' \
 # The token is in the email, after #token=
 curl -i localhost:8080/v1/signup/verify -H 'content-type: application/json' -d '{"token":"<token>"}'
 ```
+
+To try a payment, start the rest too: `docker compose up -d --build --wait`. The mock provider's page is on port 8082.
 
 Mail arrives in Mailpit at <http://localhost:8025>. Nothing is created until the token is used. Then Keycloak emails a second link, for choosing a password.
 

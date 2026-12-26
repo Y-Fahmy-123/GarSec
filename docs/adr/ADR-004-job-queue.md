@@ -54,3 +54,12 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 
 - Remote control off; long waits moved to the database; error details not stored (spike 2).
 - Jobs carry no authority, and money work is separated (threat model: T-WRK-03, T-WRK-08, T-WRK-09).
+
+**When it was built (sprint 3, 2026-12-26)**
+
+- No result backend yet: nothing reads results, so none are stored. Add it with the job dashboard, with the rule above.
+- A failed send isn't retried by Celery. `invoice_sends.next_attempt_at` holds the time, and a sweep every minute picks up what's due, what was lost and what was cut off.
+- Email can't be made exactly-once. A send is marked before the message leaves, so a crash can lose an email but never repeat one. The send is then marked uncertain, and a person can send it again.
+- The scheduler is a third process with its own Redis user, which can only add jobs. It asks for reconciliation every hour, and the job does it once a day, so an outage at the wrong hour doesn't cost a day.
+- Each worker keeps its unacknowledged jobs under its own Redis keys. Celery's default is one shared set, where either worker could have changed the other's.
+- The API may add to the `general` queue only.

@@ -15,13 +15,13 @@ Duebird makes outbound requests to the payment, tax, and SMS providers and to cu
 
 - **One client per language**, used for every outbound request:
     - Node.js (API): a wrapper around `undici` with a custom DNS lookup.
-    - Python (worker): a wrapper around `httpx` with a custom transport.
+    - Python (worker): a wrapper around `httpcore`, the transport layer of `httpx`. Checking the address that is really connected to needs that layer, and nothing used the rest of `httpx`.
 - **Rules enforced inside the client:**
     - HTTPS only.
     - The destination is resolved at connect time and refused unless every resolved address is globally routable. IPv4 written as IPv6 is normalised first. Port 443 only.
     - Redirects are not followed.
     - Connect timeout 3 seconds, total timeout 10 seconds, response size limit 1 MiB.
-- **Direct use of `fetch`, `axios`, `requests`, `urllib`, `httpx`, `undici`, or Node's `http` and `https` modules is banned** by a Semgrep rule in CI.
+- **Direct use of `fetch`, `axios`, `requests`, `urllib`, `httpx`, `httpcore`, `undici`, or Node's `http` and `https` modules is banned** by a Semgrep rule in CI.
 - Vendor base URLs come from configuration, not from requests. Vendors get their own client instance with named hosts, so the local mocks work. The webhook client accepts no exceptions.
 
 ## Alternatives considered

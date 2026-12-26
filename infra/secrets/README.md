@@ -10,6 +10,9 @@ SIGNING_KEY="$(openssl rand -base64 48)" \
 POSTGRES_PASSWORD=... DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... \
 KEYCLOAK_DB_PASSWORD=... REDIS_PASSWORD=... \
 KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
+DB_WORKER_PASSWORD=... DB_RECON_PASSWORD=... DB_PAYMENTS_PASSWORD=... \
+JOBS_API_PASSWORD=... JOBS_GENERAL_PASSWORD=... JOBS_MONEY_PASSWORD=... JOBS_BEAT_PASSWORD=... \
+PAYMENT_CHECKOUT_KEY=... PAYMENT_PROVIDER_KEY=... PAYMENT_WEBHOOK_SECRET=... \
   ./make-secrets.sh duebird-staging
 ```
 
@@ -19,6 +22,13 @@ KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
 | `db-password` | The API, as `duebird_api` (row-level security applies) |
 | `db-migrator-password` | The migration job only, as `duebird_migrator` |
 | `redis-password` | The API, as `duebird_api` on `redis-sessions` (rate limits), and Redis itself |
+| `db-worker-password` | `worker-general`, as `duebird_worker` |
+| `db-recon-password` | `worker-money`, as `duebird_recon` |
+| `db-payments-password` | The API's payment event handler, as `duebird_payments` |
+| `jobs-api-password`, `jobs-general-password`, `jobs-money-password`, `jobs-beat-password` | The API, the two workers and the scheduler: one each, as their own user on `redis-jobs` |
+| `payment-provider-key` | **`worker-money` only** (SC-X.18), and the mock provider itself. Reads payments |
+| `payment-checkout-key` | The API. Opens and expires checkouts, nothing else |
+| `payment-webhook-secret`, `payment-webhook-secrets` | The mock provider signs with the first; the API accepts any in the second. To change it without losing events, set `PAYMENT_WEBHOOK_SECRETS="new,old"` for a while |
 | `keycloak-admin-client-secret` | The API, as `duebird-provisioner`: users in the `duebird` realm, and users and providers in `duebird-sso` |
 | `keycloak-db-password` | Keycloak, for its own database |
 | `google-client-id`, `google-client-secret`, `github-client-id`, `github-client-secret` | Keycloak, for social sign-in. Optional |
