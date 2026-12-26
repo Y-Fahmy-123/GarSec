@@ -31,7 +31,7 @@ export function memoryStore(now = Date.now) {
 const unlimited = { hit: async () => ({ count: 1, resetMs: 1 }) };
 
 export async function startWorld({
-  wrapDatabase = (database) => database, rateLimitStore = unlimited, trustedProxies,
+  wrapDatabase = (database) => database, rateLimitStore = unlimited, trustedProxies, decide, taxRate,
   publicHttp = createPublicClient(),
 } = {}) {
   const [db, keycloak] = await Promise.all([startDatabase(), startKeycloak()]);
@@ -59,6 +59,8 @@ export async function startWorld({
     ssoIssuer: keycloak.config.sso.issuer,
     rateLimitStore,
     trustedProxies,
+    decide,
+    taxRate,
     log: (event, fields) => logs.push({ event, ...fields }),
   });
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
@@ -142,6 +144,25 @@ export async function startWorld({
       return organizations;
     },
 
+    // A customer and a draft invoice, made by the organization's owner.
+    async addCustomer(org, fields = {}) {
+      const res = await call("POST", `/v1/orgs/${org.id}/customers`, { token: await signIn(org.owner), body: { name: "Cairo Books", ...fields } });
+      if (res.status !== 201) throw new Error(`customer: ${res.status} ${res.text}`);
+      return res.json;
+    },
+    async addInvoice(org, { customerId, ...fields } = {}) {
+      const body = { ...invoiceFields(customerId ?? (await this.addCustomer(org)).id), ...fields };
+      const res = await call("POST", `/v1/orgs/${org.id}/invoices`, { token: await signIn(org.owner), body });
+      if (res.status !== 201) throw new Error(`invoice: ${res.status} ${res.text}`);
+      return res.json;
+    },
+    // What sprint 3 will do: sending an invoice, and a payment arriving for it.
+    issue: (invoiceId, status = "sent") =>
+      db.inspect("UPDATE invoices SET status = $2, issued_at = now() WHERE public_id = $1", [invoiceId, status]),
+    pay: (invoiceId, status = "succeeded", amount = 1) => db.inspect(
+      `INSERT INTO payments (organization_id, invoice_id, amount, currency, status)
+       SELECT organization_id, id, $2, currency, $3 FROM invoices WHERE public_id = $1`, [invoiceId, amount, status]),
+
     // Sets up single sign-on for an organization, with one verified domain.
     async enableSso(orgId, ownerEmail, domain, { enforced = false } = {}) {
       const token = await signIn(ownerEmail, { mfaAge: 5 });
@@ -161,6 +182,9 @@ export async function startWorld({
     },
   };
 }
+
+export const invoiceFields = (customerId) => ({
+  customerId, dueDate: "2027-01-31", lineItems: [{ description: "Logo design", quantity: 2, unitAmount: 1250 }] });
 
 export const samlSettings = (extra = {}) => ({
   protocol: "saml", issuer: `https://idp.example/${randomUUID()}`, signOnUrl: "https://idp.example/sso", certificate: CERTIFICATE, ...extra });

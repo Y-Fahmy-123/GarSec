@@ -96,7 +96,7 @@ test("a query with no filter still returns only the current organization", async
 });
 
 test("a query with no organization set fails, including on a reused connection", async () => {
-  for (const table of ["users", "organizations", "memberships"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
+  for (const table of ["users", "organizations", "memberships", "customers", "invoices", "invoice_line_items", "payments"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
 });
 
 test("A can't write into B, table by table", async () => {
@@ -151,4 +151,73 @@ test("every table with an organization has row-level security and a policy", asy
        AND c.relname <> 'schema_migrations'
        AND NOT (c.relrowsecurity AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid))`);
   assert.deepEqual(unprotected, []);
+});
+
+// --- Customers and invoices, each layer on its own ---
+
+const billing = async () => {
+  const orgs = {};
+  for (const [key, context, { email }] of [["a", a, nile], ["b", b, delta]]) {
+    const invoice = await world.addInvoice({ id: context.organizationPublicId, owner: email });
+    await world.pay(invoice.id);
+    orgs[key] = invoice;
+  }
+  return orgs;
+};
+
+test("row-level security alone hides and protects B's customers, invoices, line items and payments", async () => {
+  const { b: foreign } = await billing();
+  const [{ id: invoiceId, customer_id: customerId }] = await world.db.inspect("SELECT id, customer_id FROM invoices WHERE public_id = $1", [foreign.id]);
+  for (const table of ["customers", "invoices", "invoice_line_items", "payments"]) {
+    const rows = await asApi(a.organizationId, `SELECT organization_id FROM ${table}`);
+    assert.ok(rows.length > 0, table);
+    assert.ok(rows.every((row) => String(row.organization_id) === a.organizationId), table);
+  }
+  for (const [text, values] of [
+    ["UPDATE customers SET name = 'x' WHERE id = $1 RETURNING id", [customerId]],
+    ["DELETE FROM customers WHERE id = $1 RETURNING id", [customerId]],
+    ["UPDATE invoices SET status = 'void' WHERE id = $1 RETURNING id", [invoiceId]],
+    ["DELETE FROM invoice_line_items WHERE invoice_id = $1 RETURNING id", [invoiceId]],
+  ]) assert.deepEqual(await asApi(a.organizationId, text, values), [], text);
+  const org = b.organizationId;
+  for (const [text, values] of [
+    ["INSERT INTO customers (organization_id, name) VALUES ($1, 'x')", [org]],
+    ["INSERT INTO invoices (organization_id, number, due_date, subtotal, tax, total, created_by) VALUES ($1, 'x', now(), 0, 0, 0, $2)", [org, a.userId]],
+    ["INSERT INTO invoice_line_items (organization_id, invoice_id, position, description, quantity, unit_amount) VALUES ($1, $2, 9, 'x', 1, 1)", [org, invoiceId]],
+  ]) await assert.rejects(asApi(a.organizationId, text, values), /row-level security/, text);
+});
+
+test("A's rows can't point at B's customer or invoice", async () => {
+  const { b: foreign } = await billing();
+  const [{ id: invoiceId, customer_id: customerId }] = await world.db.inspect("SELECT id, customer_id FROM invoices WHERE public_id = $1", [foreign.id]);
+  const org = a.organizationId;
+  for (const [text, values] of [
+    ["INSERT INTO invoices (organization_id, number, customer_id, due_date, subtotal, tax, total, created_by) VALUES ($1, 'x', $2, now(), 0, 0, 0, $3)", [org, customerId, a.userId]],
+    ["INSERT INTO invoice_line_items (organization_id, invoice_id, position, description, quantity, unit_amount) VALUES ($1, $2, 9, 'x', 1, 1)", [org, invoiceId]],
+  ]) await assert.rejects(asApi(org, text, values), /foreign key/, text);
+});
+
+test("the billing repositories' own filters hold without row-level security", async () => {
+  const { a: own, b: foreign } = await billing();
+  const asSuperuser = async (text, values) => ({ rows: await world.db.inspect(text, values) });
+  const mine = createRepositories(asSuperuser, a);
+  const [{ id }] = await world.db.inspect("SELECT id FROM invoices WHERE public_id = $1", [foreign.id]);
+  assert.ok(await mine.invoices.find(own.id) && await mine.customers.find(own.customerId)); // control
+  for (const found of [
+    await mine.invoices.find(foreign.id), await mine.invoices.lock(foreign.id), await mine.invoices.void(id),
+    await mine.customers.find(foreign.customerId), await mine.customers.hold(foreign.customerId),
+    await mine.customers.update(foreign.customerId, { name: "x" }),
+  ]) assert.equal(found, null);
+  assert.equal(await mine.customers.remove(foreign.customerId), false);
+  assert.deepEqual(await mine.invoices.lineItems(id), []);
+  assert.ok((await mine.invoices.list({ limit: 100 })).every((invoice) => invoice.publicId !== foreign.id));
+  assert.ok((await mine.customers.list({ limit: 100 })).every((customer) => customer.publicId !== foreign.customerId));
+});
+
+test("the API's role can't set payment fields or write payments", async () => {
+  for (const text of [
+    "UPDATE invoices SET amount_paid = 1", "UPDATE invoices SET amount_credited = 1", "UPDATE invoices SET issued_at = now()",
+    "UPDATE customers SET credit_balance = 1", "UPDATE payments SET amount = 1", "DELETE FROM payments", "DELETE FROM invoices",
+    "INSERT INTO payments (amount) VALUES (1)",
+  ]) await assert.rejects(asApi(a.organizationId, text), /permission denied/, text);
 });

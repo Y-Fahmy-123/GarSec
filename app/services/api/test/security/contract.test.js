@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { createApp } from "../../src/app.js";
-import { schemas } from "../../src/contract.js";
+import { parameters, schemas } from "../../src/contract.js";
 import { startWorld } from "../support/world.js";
 
 const contract = parse(await readFile(new URL("../../../../../api/openapi.yaml", import.meta.url), "utf8"));
@@ -33,9 +33,23 @@ test("request schemas match the contract", () => {
   for (const [name, schema] of Object.entries(schemas)) assert.deepEqual(schema, contract.components.schemas[name], name);
 });
 
+test("query parameters match the contract", () => {
+  for (const [key, { name, schema }] of Object.entries(parameters)) {
+    const declared = contract.components.parameters[key];
+    assert.deepEqual([name, schema, "query"], [declared.name, declared.schema, declared.in], key);
+  }
+});
+
 // TC-X.6. Every schema here lists all it may return.
-function assertWithin(value, schema, where) {
-  if (schema.$ref) return assertWithin(value, contract.components.schemas[schema.$ref.split("/").at(-1)], where);
+// Where one can take several shapes, the fields of all of them count.
+function resolve(schema) {
+  if (schema.$ref) return resolve(contract.components.schemas[schema.$ref.split("/").at(-1)]);
+  const parts = [...(schema.allOf ?? []), ...(schema.oneOf ?? [])].map(resolve);
+  if (parts.length === 0) return schema;
+  return { ...schema, properties: Object.assign({}, schema.properties, ...parts.map((part) => part.properties)) };
+}
+function assertWithin(value, declared, where) {
+  const schema = resolve(declared);
   if (Array.isArray(value)) return value.forEach((item, i) => assertWithin(item, schema.items, `${where}[${i}]`));
   if (value === null || typeof value !== "object") return undefined;
   return Object.entries(value).forEach(([key, inner]) => {
@@ -51,6 +65,12 @@ test("answers hold only fields in the contract", async () => {
     await world.enableSso(a.id, a.owner, "nile.test");
     const token = await world.signIn(a.owner, { mfaAge: 5 });
     const org = `/v1/orgs/${a.id}`;
+    const customer = await world.addCustomer(a, { email: "c@c.test", phone: "+201234567890", address: "1 Nile St", taxId: "EG-1" });
+    const invoice = await world.addInvoice(a, { customerId: customer.id, notes: "Thanks" });
+    const { customerId, dueDate, notes, lineItems } = invoice;
+    const write = { customerId, dueDate, notes, lineItems };
+    const customers = "/v1/orgs/{orgId}/customers";
+    const invoices = "/v1/orgs/{orgId}/invoices";
     const { json: domain } = await world.call("POST", `${org}/sso/domains`, { token, body: { domain: "two.test" } });
     const calls = [
       ["get", "/v1/me", "/v1/me"], ["get", "/v1/orgs/{orgId}", org], ["get", "/v1/orgs/{orgId}/members", `${org}/members`],
@@ -59,6 +79,15 @@ test("answers hold only fields in the contract", async () => {
       ["patch", "/v1/orgs/{orgId}/members/{memberId}", `${org}/members/${a.members.viewer.id}`, { role: "accountant" }],
       ["post", "/v1/orgs/{orgId}/sso/domains", `${org}/sso/domains`, { domain: "three.test" }],
       ["post", "/v1/orgs/{orgId}/sso/domains/{domainId}/verify", `${org}/sso/domains/${domain.id}/verify`],
+      ["get", customers, `${org}/customers`], ["post", customers, `${org}/customers`, { name: "X" }],
+      ["get", `${customers}/{customerId}`, `${org}/customers/${customerId}`],
+      ["patch", `${customers}/{customerId}`, `${org}/customers/${customerId}`, { name: "Y" }],
+      ["get", invoices, `${org}/invoices?expand=customer,createdBy`], ["post", invoices, `${org}/invoices`, write],
+      ["get", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}`],
+      ["get", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}?expand=customer,createdBy`],
+      ["patch", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}`, write],
+      ["post", `${invoices}/{invoiceId}/void`, `${org}/invoices/${invoice.id}/void`],
+      ["post", `${invoices}/bulk`, `${org}/invoices/bulk`, { action: "void", invoiceIds: [invoice.id] }],
     ];
     for (const [method, path, url, body] of calls) {
       const { status, json } = await world.call(method.toUpperCase(), url, { token, body });
