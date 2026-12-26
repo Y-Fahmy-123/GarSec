@@ -24,7 +24,7 @@ Spike 2 goes first because its fallback removes a component, which would change 
 ## How to run one
 
 1. `git switch main && git pull && git switch -c spike/2-queue`
-2. Open Claude Code in the repository and paste the spike's prompt.
+2. Open the repository in your editor and run the spike's prompt.
 3. Read the test code before trusting its output. Check that the control really attacks what it claims to.
 4. Run the "Check yourself" steps by hand.
 5. Push the spike branch so the evidence is kept, and don't open a pull request for it.

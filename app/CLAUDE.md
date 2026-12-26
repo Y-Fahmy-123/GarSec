@@ -1,6 +1,6 @@
 # CLAUDE.md — how the Duebird team codes
 
-Public coding standards for this repository, for humans and for Claude Code. A
+Public coding standards for this repository. A
 normal engineering team would keep exactly this. It describes how we build; it
 says nothing about where any weakness is.
 
