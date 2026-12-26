@@ -1,0 +1,103 @@
+# Paved road: authorization is decided by the middleware in src/auth/ (ADR-003).
+# Reading a role to pass it on is fine; deciding on it is not.
+rules:
+  - id: inline-role-check-js
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Inline role or scope check. Let the authorization middleware decide, so
+      every rule lives in one reviewable place (ADR-003).
+    metadata:
+      category: security
+      cwe: "CWE-863: Incorrect Authorization"
+      paved-road: authorization middleware (app/CLAUDE.md rule 1)
+    paths: &outside-the-middleware
+      exclude:
+        - "**/src/auth/**"
+        - "**/test/**"
+        - "**/tests/**"
+        - "*.test.*"
+        - "test_*.py"
+    pattern-either:
+      # caller.role === "x" and role === "x", in either order.
+      - patterns:
+          - pattern-either:
+              - pattern: $O.$ROLE === "..."
+              - pattern: $O.$ROLE !== "..."
+              - pattern: $O.$ROLE == "..."
+              - pattern: $O.$ROLE != "..."
+              - pattern: '"..." === $O.$ROLE'
+              - pattern: '"..." !== $O.$ROLE'
+              - pattern: '"..." == $O.$ROLE'
+              - pattern: '"..." != $O.$ROLE'
+          - metavariable-regex: { metavariable: $ROLE, regex: "^(\\w*[rR]ole|scope)$" }
+      - patterns:
+          - pattern-either:
+              - pattern: $ROLE === "..."
+              - pattern: $ROLE !== "..."
+              - pattern: $ROLE == "..."
+              - pattern: $ROLE != "..."
+              - pattern: '"..." === $ROLE'
+              - pattern: '"..." !== $ROLE'
+              - pattern: '"..." == $ROLE'
+              - pattern: '"..." != $ROLE'
+          - metavariable-regex: { metavariable: $ROLE, regex: "^\\w*[rR]ole$" }
+      # ["x", "y"].includes(caller.role), ALLOWED.has(role)
+      - patterns:
+          - pattern-either:
+              - pattern: $LIST.includes($O.$ROLE)
+              - pattern: $LIST.has($O.$ROLE)
+              - pattern: $LIST.includes($ROLE)
+              - pattern: $LIST.has($ROLE)
+          - metavariable-regex: { metavariable: $ROLE, regex: "^\\w*[rR]ole$" }
+      # caller.scopes.includes("x")
+      - patterns:
+          - pattern-either:
+              - pattern: $O.$ROLES.includes(...)
+              - pattern: $O.$ROLES.has(...)
+              - pattern: $O.$ROLES.some(...)
+          - metavariable-regex: { metavariable: $ROLES, regex: "^(roles|scopes|permissions)$" }
+      - pattern-regex: switch\s*\(\s*(?:[\w.]+\.)?\w*[rR]ole\s*\)
+      # if (caller.isAdmin)
+      - patterns:
+          - pattern: $O.$FLAG
+          - metavariable-regex: { metavariable: $FLAG, regex: "^is(Admin|Owner|Staff|Accountant|Viewer)$" }
+
+  - id: inline-role-check-python
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Inline role or scope check. Let the shared authorization policy decide, so
+      every rule lives in one reviewable place (ADR-003).
+    metadata:
+      category: security
+      cwe: "CWE-863: Incorrect Authorization"
+      paved-road: authorization middleware (app/CLAUDE.md rule 1)
+    paths: *outside-the-middleware
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $O.$ROLE == "..."
+              - pattern: $O.$ROLE != "..."
+              - pattern: '"..." == $O.$ROLE'
+              - pattern: '"..." != $O.$ROLE'
+              - pattern: $O.$ROLE in $LIST
+              - pattern: $O.$ROLE not in $LIST
+          - metavariable-regex: { metavariable: $ROLE, regex: "^(\\w*role|scope)$" }
+      - patterns:
+          - pattern-either:
+              - pattern: $ROLE == "..."
+              - pattern: $ROLE != "..."
+              - pattern: '"..." == $ROLE'
+              - pattern: '"..." != $ROLE'
+              - pattern: $ROLE in $LIST
+              - pattern: $ROLE not in $LIST
+          - metavariable-regex: { metavariable: $ROLE, regex: "^\\w*role$" }
+      - patterns:
+          - pattern-either:
+              - pattern: $V in $O.$ROLES
+              - pattern: $V not in $O.$ROLES
+          - metavariable-regex: { metavariable: $ROLES, regex: "^(roles|scopes|permissions)$" }
+      - patterns:
+          - pattern: $O.$FLAG
+          - metavariable-regex: { metavariable: $FLAG, regex: "^is_(admin|owner|staff|accountant|viewer)$" }

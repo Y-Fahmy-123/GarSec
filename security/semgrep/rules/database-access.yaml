@@ -1,0 +1,75 @@
+# Paved road: database access goes through the repository layer in src/db/
+# (ADR-002). Tests and migrations are not request paths.
+rules:
+  - id: raw-sql-outside-repository
+    languages: [javascript, typescript, python]
+    severity: WARNING
+    message: >-
+      SQL outside the repository layer. Move the query into a tenant-scoped
+      repository in src/db/ (ADR-002).
+    metadata:
+      category: security
+      cwe: "CWE-653: Improper Isolation or Compartmentalization"
+      paved-road: tenant-scoped repository (app/CLAUDE.md rule 1)
+    paths: &outside-the-repository
+      exclude:
+        - "**/src/db/**"
+        - "**/test/**"
+        - "**/tests/**"
+        - "*.test.*"
+        - "test_*.py"
+    # Either any string passed to a query method that starts like SQL, or an
+    # upper-case SQL statement in any string (so `const sql = "SELECT ..."`
+    # counts, but the sentence "Select a customer from the list" doesn't).
+    pattern-regex: >-
+      (?x)
+      \.(?:query|execute|executemany|raw|unsafe)\(\s*(?:\{\s*text:\s*)?(?:text\(\s*)?[rfbRFB]{0,2}["'`]{1,3}\s*
+        (?i:select|insert|update|delete|merge|with|truncate|alter|drop|create|set|call)\s
+      |
+      ["'`]\s*(?:SELECT\s[^"'`]{1,2000}?\sFROM\s|INSERT\s+INTO\s|UPDATE\s+[^\s"'`]+\s+SET\s|DELETE\s+FROM\s)
+
+  - id: database-driver-outside-repository-js
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Database driver used outside the repository layer. Only src/db/ opens
+      connections; everything else asks it for a tenant-scoped repository
+      (ADR-002).
+    metadata:
+      category: security
+      cwe: "CWE-653: Improper Isolation or Compartmentalization"
+      paved-road: tenant-scoped repository (app/CLAUDE.md rule 1)
+    paths: *outside-the-repository
+    patterns:
+      - pattern-either:
+          - pattern: import $X from "$MOD"
+          - pattern: import * as $X from "$MOD"
+          - pattern: import { $X } from "$MOD"
+          - pattern: import("$MOD")
+          - pattern: require("$MOD")
+      - metavariable-regex:
+          metavariable: $MOD
+          regex: ^(pg|pg-pool|pg-promise|postgres|knex|sequelize|typeorm|drizzle-orm|@prisma/client)(/.*)?$
+
+  - id: database-driver-outside-repository-python
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Database driver used outside the repository layer. Only src/db/ opens
+      connections; everything else asks it for a tenant-scoped repository
+      (ADR-002).
+    metadata:
+      category: security
+      cwe: "CWE-653: Improper Isolation or Compartmentalization"
+      paved-road: tenant-scoped repository (app/CLAUDE.md rule 1)
+    paths: *outside-the-repository
+    pattern-either:
+      - pattern: import psycopg
+      - pattern: from psycopg import $X
+      - pattern: import psycopg2
+      - pattern: from psycopg2 import $X
+      - pattern: import asyncpg
+      - pattern: from asyncpg import $X
+      - pattern: import sqlalchemy
+      - pattern: from sqlalchemy import $X
+      - pattern: from sqlalchemy.orm import $X
