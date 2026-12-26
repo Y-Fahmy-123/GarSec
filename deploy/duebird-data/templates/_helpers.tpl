@@ -20,6 +20,12 @@ readOnlyRootFilesystem: true
 capabilities: { drop: ["ALL"] }
 {{- end -}}
 
+{{/* The same, for a key the secret may not have. */}}
+{{- define "duebird-data.optionalSecretEnv" -}}
+- name: {{ index . 0 }}
+  valueFrom: { secretKeyRef: { name: duebird-app, key: {{ index . 1 }}, optional: true } }
+{{- end -}}
+
 {{/* One environment variable from the duebird-app secret:
      (list "ENV_NAME" "secret-key") */}}
 {{- define "duebird-data.secretEnv" -}}

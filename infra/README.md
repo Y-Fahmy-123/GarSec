@@ -17,14 +17,14 @@ Duebird's local Kubernetes cluster and its security baseline, built to [platform
 | `kind/cluster.yaml` | The cluster, default CNI (kindnet) |
 | `kind/cluster-calico.yaml` | Same cluster with the default CNI off, for Calico |
 | `namespaces.yaml` | `duebird-staging`, `duebird-prod` |
-| `policies/` | Per namespace: deny-all, then allow only DNS and same-namespace traffic |
+| `policies/` | Per namespace: deny-all, then allow DNS, same-namespace traffic, and public HTTPS for the API and Keycloak |
 | `rbac/` | A `deployer` service account per namespace, scoped to that namespace |
 | `secrets/` | How the signing key and other secrets are created, from your environment |
 | `policy-check/check.sh` | The ADR-010 gate (below) |
 
 ## The two walls
 
-**Between namespaces (network).** `policies/` denies everything, then allows DNS and same-namespace traffic only. Nothing permits `staging ↔ prod`, so it's denied. This is the compensating control for [RA-011](../security/risk-register.md) (staging and prod share one cluster).
+**Between namespaces (network).** `policies/` denies everything, then allows DNS and same-namespace traffic. Keycloak and the API may also reach public addresses over HTTPS, for Google, GitHub and organizations' identity providers. Nothing permits `staging ↔ prod`, so it's denied. This is the compensating control for [RA-011](../security/risk-register.md) (staging and prod share one cluster).
 
 A NetworkPolicy only does something if the CNI enforces it — kindnet's support depends on its version and your kernel, and an unenforced policy is a silent no-op. So setup doesn't trust it. `policy-check/check.sh` runs two probes:
 

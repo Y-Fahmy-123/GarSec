@@ -9,7 +9,10 @@ on:
   workflow_dispatch:
     inputs:
       digest:
-        description: "Image digest to release (sha256:...), already live in staging"
+        description: "API image digest to release (sha256:...), already live in staging"
+        required: true
+      keycloak-digest:
+        description: "Keycloak image digest to release (sha256:...), already live in staging"
         required: true
 
 jobs:
@@ -21,10 +24,16 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: refuse a tag, demand a digest (T-CICD-13)
         run: |
-          case "${{ inputs.digest }}" in
-            sha256:*) echo "digest ok" ;;
-            *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
-          esac
+          for digest in "$DIGEST" "$KEYCLOAK_DIGEST"; do
+            case "$digest" in
+              sha256:*) echo "digest ok" ;;
+              *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
+            esac
+          done
+        # Through the environment, so an input can't become part of the script.
+        env:
+          DIGEST: ${{ inputs.digest }}
+          KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
       - name: deploy to production by digest
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_PROD }}
@@ -32,17 +41,20 @@ jobs:
           # account may not read secrets. The records hold no secret values.
           HELM_DRIVER: configmap
           REGISTRY: ${{ vars.REGISTRY }}
+          DIGEST: ${{ inputs.digest }}
+          KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
           # The datastores and Keycloak first: the API's migrations run before anything
           # else in its own release, so the database must already be up.
           helm upgrade --install duebird-data deploy/duebird-data \
             -f deploy/duebird-data/values-prod.yaml \
+            --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-prod.yaml \
             --set image.repository="$REGISTRY/duebird/api" \
-            --set image.digest="${{ inputs.digest }}" \
+            --set image.digest="$DIGEST" \
             --set-string environment=prod \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig

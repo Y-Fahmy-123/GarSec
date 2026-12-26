@@ -19,8 +19,9 @@ KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
 | `db-password` | The API, as `duebird_api` (row-level security applies) |
 | `db-migrator-password` | The migration job only, as `duebird_migrator` |
 | `redis-password` | The API, as `duebird_api` on `redis-sessions` (rate limits), and Redis itself |
-| `keycloak-admin-client-secret` | The API, to create users in the `duebird` realm (client `duebird-provisioner`) |
+| `keycloak-admin-client-secret` | The API, as `duebird-provisioner`: users in the `duebird` realm, and users and providers in `duebird-sso` |
 | `keycloak-db-password` | Keycloak, for its own database |
+| `google-client-id`, `google-client-secret`, `github-client-id`, `github-client-secret` | Keycloak, for social sign-in. Optional |
 | `keycloak-admin-password` | Keycloak's own administrator. The API never receives it |
 
 The database roles and the realm are in [`deploy/duebird-data/files/`](../../deploy/duebird-data/files/). Both read these values from the environment, **on first start only**: to change one later, change it in PostgreSQL or Keycloak as well. Redis reads its password at every start.

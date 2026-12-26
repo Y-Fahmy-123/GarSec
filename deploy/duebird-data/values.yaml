@@ -13,12 +13,18 @@ postgres:
     limits:   { cpu: 500m, memory: 384Mi }
 
 keycloak:
-  image: quay.io/keycloak/keycloak@sha256:09a381c715ab0b111835b70f2905955274843a219c6f27efb348e4d9f4086858  # 26.0.8
+  # Built from app/services/keycloak and set by the pipeline, by digest like the
+  # API's: name@sha256:...
+  image: ""
   # The public address of Keycloak. Tokens name it as their issuer, so
   # keycloak.issuer in the duebird chart must be this plus /realms/duebird.
   publicUrl: ""
   # The web app's address: the only place the duebird-spa client may redirect to.
   appUrl: ""
+  # Turn on once the client ID and secret are in the duebird-app secret. Read
+  # when the realm is first imported; later, change it in Keycloak.
+  googleLogin: false
+  githubLogin: false
   resources:
     requests: { cpu: 100m, memory: 512Mi }
     limits:   { cpu: "1", memory: 1Gi }
