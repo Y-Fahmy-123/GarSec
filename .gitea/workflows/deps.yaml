@@ -1,0 +1,33 @@
+# Day-one control (WARN-ONLY): dependency scanning with Trivy. Reports known
+# vulnerable dependencies; does not block yet.
+# Copy-in, not bind-mount: the build runner's Docker is a sidecar daemon.
+# Network IS allowed: Trivy downloads its vulnerability database. If egress
+# blocks it, the scan degrades to an "incomplete" warning.
+name: deps
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  trivy-fs:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: trivy fs (warn-only)
+        env:
+          IMAGE: aquasec/trivy@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7  # 0.58.1
+        run: |
+          log=$(mktemp)
+          cid=$(docker create "$IMAGE" \
+            fs --scanners vuln --exit-code 10 /app)
+          docker cp app "$cid:/app"
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          docker rm -f "$cid" >/dev/null
+          cat "$log"
+          if grep -q "Need to update DB\|failed to download" "$log"; then
+            echo "::warning::dependency scan is INCOMPLETE: Trivy could not fetch its DB"
+          elif [ "$status" -eq 10 ]; then
+            echo "::warning::Trivy found vulnerable dependencies (warn-only for now)"
+          elif [ "$status" -ne 0 ]; then
+            echo "::warning::dependency scan is INCOMPLETE: Trivy exited $status"
+          fi

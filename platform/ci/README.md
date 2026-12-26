@@ -1,3 +1,9 @@
+> **These workflows now live in [`.gitea/workflows/`](../../.gitea/workflows/)** so the
+> Gitea forge actually runs them (Gitea only loads workflows from that folder).
+> Each runs the scanner by **copying the checkout into the tool container**, not
+> bind-mounting it — the build runner's Docker is an isolated sidecar daemon, so a
+> `-v $PWD` mount would see nothing. `secret-scan` blocks; the rest warn only.
+
 # Day-one controls
 
 Scanning that's on from the first commit, so the habit forms before there's much code. Reusable workflows the Duebird repos include. SHA-pinned actions, read-only token, no secrets.
