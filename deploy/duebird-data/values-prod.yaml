@@ -1,0 +1,4 @@
+environment: prod
+keycloak:
+  publicUrl: https://auth.duebird.test
+  appUrl: https://app.duebird.test
