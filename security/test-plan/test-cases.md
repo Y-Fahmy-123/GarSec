@@ -92,7 +92,7 @@ One test for each security criterion, named after it: `TC-RFD-1.1` checks `SC-RF
 | TC-INV-3.1 | High | Integration | Send a sort value outside the list, and SQL in the search text | 400; treated as plain text | Pass `sort` into the query |
 | TC-INV-3.2 | Medium | Integration | Request each `expand` value and compare with the public schema | No other fields | Return the whole user record |
 | TC-INV-4.1 | High | Integration | Send bulk lists that contain another organization's ID **first, in the middle and last**, plus duplicates | `not_found` for each foreign ID in every position; those invoices are unchanged | Check only one ID of the list |
-| TC-INV-5.1 | High | Integration | Void an invoice with a full, a partial and a pending payment | 409 each time | Check only the `paid` status |
+| TC-INV-5.1 | High | Integration | Void an invoice with a full, a partial and a refunded payment, then with a failed and a pending one | 409 for the first three; the last two are voided | Check only the `paid` status |
 
 ## Payments
 

@@ -13,8 +13,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?set DB_MIGRATOR_PASSWORD in .env}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?set DB_WORKER_PASSWORD in .env}
+      DB_RECON_PASSWORD: ${DB_RECON_PASSWORD:?set DB_RECON_PASSWORD in .env}
+      DB_PAYMENTS_PASSWORD: ${DB_PAYMENTS_PASSWORD:?set DB_PAYMENTS_PASSWORD in .env}
     volumes:
       - ../deploy/duebird-data/files/10-duebird-roles.sql:/docker-entrypoint-initdb.d/10-duebird-roles.sql:ro
+      - ../deploy/duebird-data/files/11-duebird-service-roles.sql:/docker-entrypoint-initdb.d/11-duebird-service-roles.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
       # Over TCP: the setup phase listens on the socket only.
@@ -37,6 +41,92 @@ services:
       test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"]
       interval: 2s
       retries: 30
+
+  # Jobs, apart from sessions and rate limits, so neither can fill up or read the
+  # other (ADR-004).
+  redis-jobs:
+    image: redis:7-alpine
+    command: [sh, /redis-jobs.sh]
+    environment:
+      REDIS_API_PASSWORD: ${JOBS_API_PASSWORD:?set JOBS_API_PASSWORD in .env}
+      REDIS_GENERAL_PASSWORD: ${JOBS_GENERAL_PASSWORD:?set JOBS_GENERAL_PASSWORD in .env}
+      REDIS_MONEY_PASSWORD: ${JOBS_MONEY_PASSWORD:?set JOBS_MONEY_PASSWORD in .env}
+      REDIS_BEAT_PASSWORD: ${JOBS_BEAT_PASSWORD:?set JOBS_BEAT_PASSWORD in .env}
+    volumes:
+      - ../deploy/duebird-data/files/redis-jobs.sh:/redis-jobs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_API_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"]
+      interval: 2s
+      retries: 30
+
+  # Stands in for the payment provider (ADR-001). Whoever opens a checkout can "pay" it.
+  payment-provider:
+    build: thirdparty/payment-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      CHECKOUT_KEY: ${PAYMENT_CHECKOUT_KEY:?set PAYMENT_CHECKOUT_KEY in .env}
+      SECRET_KEY: ${PAYMENT_PROVIDER_KEY:?set PAYMENT_PROVIDER_KEY in .env}
+      WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET in .env}
+      WEBHOOK_URL: http://api:8080/v1/webhooks/payments
+      PUBLIC_URL: http://localhost:${PAYMENT_PROVIDER_PORT:-8082}
+    ports: ["127.0.0.1:${PAYMENT_PROVIDER_PORT:-8082}:8080"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # One image, three processes, each with its own settings (SC-X.18).
+  worker-general:
+    build: services/worker
+    command: ["celery", "-A", "src.general", "worker", "-Q", "general", "-c", "2", "-l", "INFO", "--without-gossip", "--without-mingle", "--without-heartbeat"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: duebird
+      DATABASE_PASSWORD: ${DB_WORKER_PASSWORD}
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_GENERAL_PASSWORD}
+      PAY_URL: http://localhost:5173
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@duebird.test
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis-jobs: { condition: service_healthy }
+
+  worker-money:
+    build: services/worker
+    command: ["celery", "-A", "src.money", "worker", "-Q", "money", "-c", "1", "-l", "INFO", "--without-gossip", "--without-mingle", "--without-heartbeat"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: duebird
+      DATABASE_PASSWORD: ${DB_RECON_PASSWORD}
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_MONEY_PASSWORD}
+      PAYMENT_PROVIDER_URL: http://payment-provider:8080
+      PAYMENT_PROVIDER_IS_MOCK: "true"
+      PAYMENT_PROVIDER_KEY: ${PAYMENT_PROVIDER_KEY}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis-jobs: { condition: service_healthy }
+
+  scheduler:
+    build: services/worker
+    command: ["celery", "-A", "src.beat", "beat", "-l", "INFO", "-s", "/tmp/schedule", "--pidfile="]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_BEAT_PASSWORD}
+    depends_on:
+      redis-jobs: { condition: service_healthy }
 
   # Catches all mail; read it at http://localhost:${MAILPIT_PORT:-8025}
   mailpit:
@@ -103,6 +193,17 @@ services:
       DATABASE_PASSWORD: ${DB_PASSWORD}
       REDIS_URL: redis://duebird_api@redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # The payment event handler's own role.
+      PAYMENTS_DATABASE_URL: postgres://duebird_payments@postgres:5432/duebird
+      PAYMENTS_DATABASE_PASSWORD: ${DB_PAYMENTS_PASSWORD}
+      JOBS_REDIS_URL: redis://duebird_api@redis-jobs:6379
+      JOBS_REDIS_PASSWORD: ${JOBS_API_PASSWORD}
+      PAYMENT_PROVIDER_URL: http://payment-provider:8080
+      PAYMENT_PROVIDER_IS_MOCK: "true"
+      PAYMENT_CHECKOUT_URL: http://localhost:${PAYMENT_PROVIDER_PORT:-8082}
+      # Opens and expires checkouts only. The full key is worker-money's.
+      PAYMENT_CHECKOUT_KEY: ${PAYMENT_CHECKOUT_KEY}
+      PAYMENT_WEBHOOK_SECRETS: ${PAYMENT_WEBHOOK_SECRET}
       # Local only: lets the end-to-end test play the edge proxy from the host.
       TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       KEYCLOAK_URL: http://keycloak:8080
@@ -124,4 +225,5 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+      redis-jobs: { condition: service_healthy }
       keycloak: { condition: service_healthy }

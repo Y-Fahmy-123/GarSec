@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+test/
+requirements*.in
+requirements-test.txt
+README.md

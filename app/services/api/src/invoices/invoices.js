@@ -3,6 +3,7 @@
 // in the database, never from a request (SC-INV-1.2).
 import { presentCustomer } from "../customers/customers.js";
 import { badRequest, conflict, notFound } from "../errors.js";
+import { beingSent } from "./sending.js";
 import { calculateTotals } from "./totals.js";
 
 // Bulk actions, and the operation whose rules each one follows.
@@ -51,7 +52,8 @@ function present(invoice, { expand = [], lineItems } = {}) {
 
 // `taxRate`: hundredths of a percent. It stays 0 until the tax provider is
 // connected (E9), because a tax amount is never guessed (vendor-reviews.md).
-export function createInvoices({ database, log, taxRate = 0 }) {
+// `payPage` ends the checkout of an invoice that is voided (SC-PAY-1.3).
+export function createInvoices({ database, payPage, log, taxRate = 0 }) {
   const record = (event, { membership, actor }, fields, requestId) =>
     log(event, { requestId, organizationId: membership.organizationPublicId, actor, ...fields });
 
@@ -96,12 +98,14 @@ export function createInvoices({ database, log, taxRate = 0 }) {
     async update({ membership, invoiceId, fields, actor }, requestId) {
       const amounts = amountsOf(fields);
       const invoice = await database.withOrganization(membership, async (repositories) => {
-        const { customers, invoices } = repositories;
+        const { customers, invoices, sends } = repositories;
         // Customer first, like deleteCustomer, so the two can't block each other.
         const customer = await customers.hold(fields.customerId);
         const current = await invoices.lock(invoiceId);
         if (!current) throw notFound();
         if (current.status !== "draft") throw notDraft();
+        // What goes out must be what was approved.
+        if (await sends.active(current.id)) throw beingSent();
         if (!customer) throw badRequest();
         await invoices.updateDraft(current.id, { customerId: customer.id, dueDate: fields.dueDate, notes: fields.notes, ...amounts });
         await invoices.replaceLineItems(current.id, fields.lineItems);
@@ -112,12 +116,15 @@ export function createInvoices({ database, log, taxRate = 0 }) {
     },
 
     async void({ membership, invoiceId, actor }, requestId) {
+      let afterCommit;
       const invoice = await database.withOrganization(membership, async (repositories) => {
         const current = await repositories.invoices.lock(invoiceId);
         if (!current) throw notFound();
         if (!await repositories.invoices.void(current.id)) throw notVoidable();
+        afterCommit = await payPage.close(repositories, current.id, { requestId, target: invoiceId });
         return read(repositories, invoiceId);
       });
+      afterCommit();
       record("invoice.voided", { membership, actor }, { target: invoice.id }, requestId);
       return invoice;
     },
@@ -127,15 +134,21 @@ export function createInvoices({ database, log, taxRate = 0 }) {
     // transaction, so an error leaves nothing half done.
     async bulk({ membership, action, invoiceIds, allows, actor }, requestId) {
       const outcomes = new Map();
-      await database.withOrganization(membership, async ({ invoices }) => {
+      const afterCommit = [];
+      await database.withOrganization(membership, async (repositories) => {
+        const { invoices } = repositories;
         // In one order, so two bulk requests can't block each other.
         for (const invoiceId of [...invoiceIds].sort()) {
           const invoice = await allows(BULK_ACTIONS[action]) ? await invoices.lock(invoiceId) : null;
           if (!invoice) outcomes.set(invoiceId, "not_found");
-          // Sending and reminding aren't built yet, so nothing is done.
-          else outcomes.set(invoiceId, action === "void" && await invoices.void(invoice.id) ? "done" : "rejected");
+          // Sending and reminding in bulk aren't built yet, so nothing is done.
+          else if (action === "void" && await invoices.void(invoice.id)) {
+            afterCommit.push(await payPage.close(repositories, invoice.id, { requestId, target: invoiceId }));
+            outcomes.set(invoiceId, "done");
+          } else outcomes.set(invoiceId, "rejected");
         }
       });
+      afterCommit.forEach((tellProvider) => tellProvider());
       const results = invoiceIds.map((invoiceId) => ({ invoiceId, outcome: outcomes.get(invoiceId) }));
       const done = results.filter(({ outcome }) => outcome === "done").map(({ invoiceId }) => invoiceId);
       record("invoice.bulk_action", { membership, actor }, { action, requested: results.length, done }, requestId);

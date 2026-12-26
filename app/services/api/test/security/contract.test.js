@@ -71,6 +71,7 @@ test("answers hold only fields in the contract", async () => {
     const write = { customerId, dueDate, notes, lineItems };
     const customers = "/v1/orgs/{orgId}/customers";
     const invoices = "/v1/orgs/{orgId}/invoices";
+    const { payToken } = await world.deliver((await world.addInvoice(a)).id);
     const { json: domain } = await world.call("POST", `${org}/sso/domains`, { token, body: { domain: "two.test" } });
     const calls = [
       ["get", "/v1/me", "/v1/me"], ["get", "/v1/orgs/{orgId}", org], ["get", "/v1/orgs/{orgId}/members", `${org}/members`],
@@ -86,6 +87,8 @@ test("answers hold only fields in the contract", async () => {
       ["get", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}`],
       ["get", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}?expand=customer,createdBy`],
       ["patch", `${invoices}/{invoiceId}`, `${org}/invoices/${invoice.id}`, write],
+      ["post", `${invoices}/{invoiceId}/send`, `${org}/invoices/${invoice.id}/send`],
+      ["get", "/v1/pay/{payToken}", `/v1/pay/${payToken}`], ["post", "/v1/pay/{payToken}/checkout", `/v1/pay/${payToken}/checkout`],
       ["post", `${invoices}/{invoiceId}/void`, `${org}/invoices/${invoice.id}/void`],
       ["post", `${invoices}/bulk`, `${org}/invoices/bulk`, { action: "void", invoiceIds: [invoice.id] }],
     ];
@@ -105,7 +108,7 @@ test("raw SQL, raw HTTP and role checks stay in their own folders", async () => 
   const rules = [
     [/from "pg"|\.query\(/, /^db\//],
     [/\bfetch\(|from "(?:undici|axios|(?:node:)?https?)"/, /^http\//],
-    [/from "@redis\//, /^ratelimit\//],
+    [/from "@redis\//, /^(ratelimit|jobs)\//],
     [/from "nodemailer/, /^mail\//],
     [/\broles?\b[\w.]*\s*[!=]==|[!=]==\s*["'](?:owner|accountant|viewer)["']/i, /^auth\/policy\.js$/],
   ];

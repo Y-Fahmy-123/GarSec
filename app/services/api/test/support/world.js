@@ -2,12 +2,15 @@
 // with the people of the test plan: organizations Nile Design (A) and Delta
 // Foods (B), each with an owner, an accountant and a viewer, and Mona, an
 // accountant in both. Everyone gets in the way real people do.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../src/app.js";
 import { createKeycloak } from "../../src/auth/keycloak.js";
 import { createTokenVerifier } from "../../src/auth/tokens.js";
 import { createPublicClient, createSafeClient } from "../../src/http/safe-client.js";
+import { createProvider } from "../../src/payments/provider.js";
+import { hashToken, newToken } from "../../src/random.js";
+import { createMockProvider, sign } from "../../../../thirdparty/payment-provider/server.mjs";
 import { startDatabase } from "./database.js";
 import { seconds, startKeycloak } from "./keycloak.js";
 
@@ -39,13 +42,34 @@ export async function startWorld({
   const logs = [];
   const mail = []; // { kind, email, token, ... }
   const dns = new Map(); // name -> TXT value, or an Error to throw
-  const state = { mailFails: false };
+  const jobs = []; // { name, args }
+  const state = { mailFails: false, jobsFail: false };
+  // The mock provider itself, delivering its events to this API.
+  const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret"].map((name) => [name, randomBytes(24).toString("hex")]));
+  let base;
+  const providerOrigin = () => `http://127.0.0.1:${mock.server.address().port}`;
+  const mock = createMockProvider({
+    ...secrets, publicUrl: providerOrigin, retryDelaysMs: [0],
+    webhookUrl: () => `${base}/v1/webhooks/payments`,
+  });
+  await new Promise((resolve) => { mock.server.listen(0, "127.0.0.1", resolve); });
+  const providerHttp = createSafeClient({ allowedOrigins: [providerOrigin()], internal: true });
   const deliver = (kind) => async (message) => {
     if (state.mailFails) throw new Error("mail server down");
     mail.push({ kind, ...message });
   };
   const app = createApp({
     database: wrapDatabase(db.database),
+    paymentEvents: db.paymentEvents,
+    webhookSecrets: [randomBytes(24).toString("hex"), secrets.webhookSecret], // two, as during a rotation
+    provider: createProvider({
+      url: providerOrigin(), checkoutKey: secrets.checkoutKey, checkoutOrigin: providerOrigin(), payUrl: "https://pay.duebird.test" }, providerHttp),
+    jobs: {
+      async publish(name, args) {
+        if (state.jobsFail) throw new Error("redis is down");
+        jobs.push({ name, args });
+      },
+    },
     keycloak: createKeycloak(keycloak.config, http),
     verifyToken: createTokenVerifier(keycloak.config, http),
     mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice") },
@@ -64,7 +88,7 @@ export async function startWorld({
     log: (event, fields) => logs.push({ event, ...fields }),
   });
   const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${server.address().port}`;
 
   async function call(method, path, { body, token, headers = {} } = {}) {
     const res = await fetch(base + path, {
@@ -127,7 +151,7 @@ export async function startWorld({
   }
 
   return {
-    app, db, keycloak, logs, mail, dns, state, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
+    app, db, keycloak, logs, mail, dns, state, jobs, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
 
     // Everyone in the test plan. Resolves to { a, b }: { id, owner, accountant,
     // viewer, members: { role: Member } }.
@@ -156,7 +180,26 @@ export async function startWorld({
       if (res.status !== 201) throw new Error(`invoice: ${res.status} ${res.text}`);
       return res.json;
     },
-    // What sprint 3 will do: sending an invoice, and a payment arriving for it.
+    // What the worker does: issues the invoice and makes its links. Resolves to
+    // the tokens that the email would hold.
+    async deliver(invoiceId) {
+      const [payToken, reportToken] = [newToken(), newToken()];
+      await db.inspect(
+        `WITH issued AS (UPDATE invoices SET status = 'sent', issued_at = coalesce(issued_at, now()) WHERE public_id = $1 RETURNING *),
+              send AS (INSERT INTO invoice_sends (organization_id, invoice_id, requested_by, recipient, status)
+                       SELECT organization_id, id, created_by, 'payer@x.test', 'sent' FROM issued RETURNING *)
+         INSERT INTO pay_links (organization_id, invoice_id, send_id, token_hash, report_token_hash)
+         SELECT organization_id, invoice_id, id, $2, $3 FROM send`, [invoiceId, hashToken(payToken), hashToken(reportToken)]);
+      return { payToken, reportToken };
+    },
+    // An event as the provider would sign it. `sent` changes what is sent after that.
+    event(body, { seconds, secret = secrets.webhookSecret, sent = {} } = {}) {
+      const bytes = Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
+      return call("POST", "/v1/webhooks/payments", {
+        body: (sent.body ?? bytes).toString(), headers: { "provider-signature": sent.signature ?? sign(bytes, secret, seconds) } });
+    },
+
+    // An invoice in some state, and a payment, without going through any of that.
     issue: (invoiceId, status = "sent") =>
       db.inspect("UPDATE invoices SET status = $2, issued_at = now() WHERE public_id = $1", [invoiceId, status]),
     pay: (invoiceId, status = "succeeded", amount = 1) => db.inspect(
@@ -177,7 +220,8 @@ export async function startWorld({
 
     async close() {
       await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });
-      await http.close();
+      await new Promise((resolve) => { mock.server.close(resolve); mock.server.closeAllConnections(); });
+      await Promise.all([http.close(), providerHttp.close()]);
       await Promise.all([keycloak.close(), db.close()]);
     },
   };

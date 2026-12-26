@@ -11,6 +11,7 @@ export const limits = {
   "public-auth": { max: 10, windowMs: MINUTE },
   standard: { max: 300, windowMs: MINUTE },
   sensitive: { max: 30, windowMs: HOUR },
+  "webhook-in": { max: 600, windowMs: MINUTE },
   // The threshold for the signup flow, on top of its `public-auth` class.
   signup: { max: 5, windowMs: HOUR },
   // The other half of `public-auth`: one email address or token.
@@ -47,7 +48,7 @@ export function createRateLimiter({ store, log }) {
   const targetKey = (value) => createHash("sha256").update(value).digest("hex");
 
   return {
-    // `public-auth` and `signup` count the client's address. `standard` counts
+    // `public-auth`, `signup` and `webhook-in` count the client's address. `standard` counts
     // the signed-in user, wherever they connect from, and falls back to the
     // address when there is no valid token.
     limit: (name) => enforce(name, (req) => {

@@ -4,3 +4,7 @@ appUrl: https://app.duebird.test
 keycloak:
   # keycloak.publicUrl in ../duebird-data/values-prod.yaml, plus /realms/duebird.
   issuer: https://auth.duebird.test/realms/duebird
+payUrl: https://pay.duebird.test
+payments:
+  # paymentProvider.publicUrl in ../duebird-data/values-prod.yaml.
+  checkoutUrl: https://checkout.duebird.test

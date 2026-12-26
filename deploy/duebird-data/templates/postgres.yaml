@@ -57,6 +57,9 @@ spec:
             {{- include "duebird-data.secretEnv" (list "DB_PASSWORD" "db-password") | nindent 12 }}
             {{- include "duebird-data.secretEnv" (list "DB_MIGRATOR_PASSWORD" "db-migrator-password") | nindent 12 }}
             {{- include "duebird-data.secretEnv" (list "KEYCLOAK_DB_PASSWORD" "keycloak-db-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_WORKER_PASSWORD" "db-worker-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_RECON_PASSWORD" "db-recon-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_PAYMENTS_PASSWORD" "db-payments-password") | nindent 12 }}
           # Over TCP: while the init scripts run, the server listens on its
           # socket only, so the pod isn't ready until they have finished.
           startupProbe:

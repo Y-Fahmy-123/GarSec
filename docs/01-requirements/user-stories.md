@@ -282,13 +282,13 @@ As an accountant, I want to send, void, or remind many invoices at once, so that
 As an accountant, I want to void an invoice sent by mistake.
 
 **Acceptance criteria**
-- `voidInvoice` only for invoices with no payments; otherwise a credit note is required.
+- `voidInvoice` only for invoices that received no money; otherwise a credit note is required.
 
 **Abuse cases**
 - AB-27: Voiding a paid invoice to hide revenue or trigger a refund dispute.
 
 **Security criteria**
-- SC-INV-5.1: Void is refused with 409 when any payment exists. (V2.3.1)
+- SC-INV-5.1: Void is refused with 409 once money was received: the invoice is paid or partially paid, or has a payment that succeeded, was refunded or partially refunded, or is held for review. A payment that failed or was never finished doesn't prevent it. (V2.3.1)
 
 ---
 

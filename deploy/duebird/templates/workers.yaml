@@ -1,0 +1,86 @@
+{{- $env := include "duebird.env" . -}}
+{{- $celery := list "--without-gossip" "--without-mingle" "--without-heartbeat" -}}
+{{- $processes := list
+  (dict "name" "worker-general" "args" (concat (list "-A" "src.general" "worker" "-Q" "general" "-c" "2" "-l" "INFO") $celery))
+  (dict "name" "worker-money" "args" (concat (list "-A" "src.money" "worker" "-Q" "money" "-c" "1" "-l" "INFO") $celery))
+  (dict "name" "scheduler" "args" (list "-A" "src.beat" "beat" "-l" "INFO" "-s" "/tmp/schedule" "--pidfile=")) -}}
+# Three processes from one image (ADR-004). Each gets only its own secrets, and only
+# worker-money gets the payment provider's key (SC-X.18).
+{{- range $processes }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  namespace: duebird-{{ $env }}
+  labels: { app: {{ .name }}, env: {{ $env }} }
+spec:
+  replicas: 1
+  {{- if eq .name "scheduler" }}
+  # One at a time. Two would do no harm, only double the messages.
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels: { app: {{ .name }} }
+  template:
+    metadata:
+      labels: { app: {{ .name }} }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # A worker finishes the job it's on. One that is cut off runs again.
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: {{ .name }}
+          image: {{ include "duebird.imageOf" (list "worker.image" $.Values.worker.image) | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: ["celery"]
+          args: {{ toJson .args }}
+          env:
+            - name: JOBS_REDIS_HOST
+              value: {{ $.Values.redisJobs.host | quote }}
+            - name: JOBS_REDIS_PORT
+              value: {{ $.Values.redisJobs.port | quote }}
+            {{- if ne .name "scheduler" }}
+            - name: DATABASE_HOST
+              value: {{ $.Values.database.host | quote }}
+            - name: DATABASE_PORT
+              value: {{ $.Values.database.port | quote }}
+            - name: DATABASE_NAME
+              value: {{ $.Values.database.name | quote }}
+            {{- end }}
+            {{- if eq .name "worker-general" }}
+            {{- include "duebird.secretEnv" (list "JOBS_REDIS_PASSWORD" "jobs-general-password") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "DATABASE_PASSWORD" "db-worker-password") | nindent 12 }}
+            - name: PAY_URL
+              value: {{ required "payUrl is required" $.Values.payUrl | quote }}
+            - name: SMTP_HOST
+              value: {{ $.Values.mail.host | quote }}
+            - name: SMTP_PORT
+              value: {{ $.Values.mail.port | quote }}
+            - name: SMTP_FROM
+              value: {{ $.Values.mail.from | quote }}
+            {{- else if eq .name "worker-money" }}
+            {{- include "duebird.secretEnv" (list "JOBS_REDIS_PASSWORD" "jobs-money-password") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "DATABASE_PASSWORD" "db-recon-password") | nindent 12 }}
+            - name: PAYMENT_PROVIDER_URL
+              value: {{ $.Values.payments.providerUrl | quote }}
+            - name: PAYMENT_PROVIDER_IS_MOCK
+              value: {{ $.Values.payments.isMock | quote }}
+            {{- include "duebird.secretEnv" (list "PAYMENT_PROVIDER_KEY" "payment-provider-key") | nindent 12 }}
+            {{- else }}
+            {{- include "duebird.secretEnv" (list "JOBS_REDIS_PASSWORD" "jobs-beat-password") | nindent 12 }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml $.Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+{{- end }}

@@ -1,0 +1,23 @@
+# The worker's tests, with a real PostgreSQL and Redis. `make test SERVICE=worker`
+# runs them. Everything is copied into images, not mounted, because CI's Docker
+# daemon doesn't see this folder. The passwords protect nothing: no port is open.
+name: duebird-worker-test
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: duebird, POSTGRES_PASSWORD: test }
+    command: [postgres, -c, fsync=off]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, duebird], interval: 1s, retries: 60 }
+  redis:
+    build:
+      context: ../../../../deploy/duebird-data/files
+      dockerfile_inline: |
+        FROM redis:7-alpine
+        COPY redis-jobs.sh /redis-jobs.sh
+    command: [sh, /redis-jobs.sh]
+    environment: { REDIS_API_PASSWORD: api, REDIS_GENERAL_PASSWORD: general, REDIS_MONEY_PASSWORD: money, REDIS_BEAT_PASSWORD: beat }
+    healthcheck: { test: [CMD-SHELL, "REDISCLI_AUTH=api redis-cli --user duebird_api ping | grep -q PONG"], interval: 1s, retries: 60 }
+  tests:
+    build: { context: ../../../.., dockerfile: app/services/worker/test/Dockerfile }
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }

@@ -224,8 +224,8 @@ test("bulk takes 1 to 100 different IDs and known actions; what isn't built does
   assert.equal(await stored(id), before);
 });
 
-test("an invoice with any payment can't be voided (SC-INV-5.1)", async () => {
-  for (const [payment, amount] of [["succeeded", 2850], ["succeeded", 1], ["pending", 2850], ["failed", 2850], ["refunded", 2850]]) {
+test("an invoice that received money can't be voided (SC-INV-5.1)", async () => {
+  for (const [payment, amount] of [["succeeded", 2850], ["succeeded", 1], ["refunded", 2850], ["partially_refunded", 2850]]) {
     const { id } = await add();
     await world.issue(id); // still "sent": the payment itself is what counts
     await world.pay(id, payment, amount);
@@ -238,6 +238,15 @@ test("an invoice with any payment can't be voided (SC-INV-5.1)", async () => {
     const { id } = await add();
     await world.issue(id, state);
     assert.equal((await call("POST", `/${id}/void`)).status, 409, state);
+  }
+});
+
+test("a failed or abandoned payment doesn't trap an invoice (SC-INV-5.1)", async () => {
+  for (const payment of ["pending", "failed"]) {
+    const { id } = await add();
+    await world.issue(id);
+    await world.pay(id, payment, 2850);
+    assert.equal((await call("POST", `/${id}/void`)).json.status, "void", payment);
   }
 });
 

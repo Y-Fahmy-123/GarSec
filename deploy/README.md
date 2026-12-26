@@ -4,8 +4,8 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 
 | Chart | Holds | Release |
 |---|---|---|
-| [`duebird-data`](duebird-data/) | PostgreSQL, Redis, Keycloak, Mailpit | `duebird-data`, installed first |
-| [`duebird`](duebird/) | Database migrations, then the API | `duebird-api` |
+| [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the mock payment provider | `duebird-data`, installed first |
+| [`duebird`](duebird/) | Database migrations, then the API, the two workers and the scheduler | `duebird-api` |
 
 **Why two charts?** Migrations run as a Helm `pre-install` job, and Helm runs those before it creates anything else in the same chart. With PostgreSQL in that chart, the first install would wait for a database that doesn't exist yet. It also means that rolling back the API never touches the database.
 
@@ -15,11 +15,14 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 # Once per namespace: the secrets (see infra/secrets/README.md)
 helm upgrade --install duebird-data deploy/duebird-data \
   -f deploy/duebird-data/values-staging.yaml \
-  --set keycloak.image=git.duebird.local/duebird/keycloak@sha256:<the digest the pipeline built> --wait --timeout 10m
+  --set keycloak.image=git.duebird.local/duebird/keycloak@sha256:<the digest the pipeline built> \
+  --set paymentProvider.image=git.duebird.local/duebird/payment-provider@sha256:<the digest the pipeline built> --wait --timeout 10m
 helm upgrade --install duebird-api deploy/duebird \
   -f deploy/duebird/values-staging.yaml \
   --set image.repository=git.duebird.local/duebird/api \
-  --set image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
+  --set image.digest=sha256:<the digest the pipeline built> \
+  --set worker.image.repository=git.duebird.local/duebird/worker \
+  --set worker.image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
 ```
 
 The pipeline runs the same two commands as the namespace's `deployer` account, with `HELM_DRIVER=configmap`: that account may not read secrets, which is where Helm keeps its release records by default. Use the same setting when you run them by hand, or Helm won't see the pipeline's releases.
@@ -52,9 +55,19 @@ image.digest must be a sha256:... digest, not a tag (T-CICD-13)
 |---|---|---|
 | `duebird_migrator` | Owns the schema and tables | The migration job only |
 | `duebird_api` | Use the tables. Not an owner, not a superuser, no `BYPASSRLS`, so row-level security applies | The API |
+| `duebird_payments` | Record provider events and payments, and mark invoices paid | The API's payment event handler |
+| `duebird_worker` | Send invoices, one organization at a time | `worker-general` |
+| `duebird_recon` | Read every organization's payments, and write reconciliation results | `worker-money` |
 | `keycloak` | Its own `keycloak` database and nothing in `duebird` (T-IDN-23) | Keycloak |
 
 The scripts in [`duebird-data/files/`](duebird-data/files/) create them **once, on an empty volume**. Changing a script or a password in the secret doesn't change a database that already exists. The volume survives scaling to zero and `helm uninstall`.
+
+**Upgrading an environment from before sprint 3** needs the three new roles, or migration 005 fails and the release stops. Create the new secrets, upgrade `duebird-data`, run this once, then upgrade `duebird`:
+
+```bash
+kubectl exec -n duebird-staging postgres-0 -- \
+  psql -v ON_ERROR_STOP=1 -U postgres -d duebird -f /docker-entrypoint-initdb.d/11-duebird-service-roles.sql
+```
 
 ## Keycloak
 
@@ -81,9 +94,19 @@ Mail lands in the namespace's own Mailpit. To read it: `kubectl port-forward -n 
 
 **When Caddy is deployed, set `trustedProxies`** in the `duebird` chart to its address. Until then every visitor behind it shares one limit on signup and links. Signed-in people are counted one by one either way. The API refuses to start with a range that trusts everyone.
 
+`redis-jobs` holds the job queues. Each service has its own user, limited to its own queue ([`redis-jobs.sh`](duebird-data/files/redis-jobs.sh)). It's in memory only: jobs name rows in PostgreSQL, so a sweep finds what a restart loses.
+
+## Payments
+
+**The provider is a mock in both environments,** like Mailpit is for mail: whoever opens its page can "pay". Before anyone relies on a payment, set `paymentProvider.enabled=false` in `duebird-data`, and `payments.providerUrl`, `payments.checkoutUrl` and `payments.isMock=false` in `duebird`. From then on, anything but public HTTPS is refused.
+
+Alerts are log lines with `"alert": true`: refused and held payment events, differences found by reconciliation, reconciliation that hasn't finished for 26 hours, uncertain sends and abuse reports. **Nothing forwards them to a person yet** (P7).
+
+The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
+
 ## Memory and idle staging
 
-Limits add up to about 1.8 GB for staging and 2 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
+Limits add up to about 2.7 GB for staging and 3 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
 
 ```bash
 deploy/staging.sh sleep   # stops every pod, keeps the data
@@ -114,4 +137,4 @@ In a throwaway kind cluster, with both environments running side by side, instal
 | Staging sleeps, wakes, and is woken by a deploy, with its data kept | Confirmed |
 | Memory with no load | Keycloak 430–490 MB, PostgreSQL 55 MB, API 30 MB, Mailpit 8 MB |
 
-**Not tested:** sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.
+**Not tested:** everything sprint 3 added (the workers, `redis-jobs`, the mock provider and the role upgrade above) has been rendered and linted, and runs in `app/compose.yaml`, but hasn't been installed in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.

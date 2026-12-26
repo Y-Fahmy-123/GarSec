@@ -27,21 +27,33 @@ jobs:
       - name: test
         run: make -C app test SERVICE=api
 
+  # With its own PostgreSQL and Redis, in the runner's Docker.
+  test-worker:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: test
+        run: make -C app test SERVICE=worker
+
   publish-and-deploy:
     # Only on a push to main. Pull requests never reach this job, so a PR never
     # touches the registry token or the kubeconfig.
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: build-test
+    needs: [build-test, test-worker]
     runs-on: deploy
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       keycloak-digest: ${{ steps.push.outputs.keycloak-digest }}
+      worker-digest: ${{ steps.push.outputs.worker-digest }}
+      payment-provider-digest: ${{ steps.push.outputs.payment-provider-digest }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: build images
         run: |
           docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
           docker build -t "$REGISTRY/duebird/keycloak:${GITHUB_SHA}" app/services/keycloak
+          docker build -t "$REGISTRY/duebird/worker:${GITHUB_SHA}" app/services/worker
+          docker build -t "$REGISTRY/duebird/payment-provider:${GITHUB_SHA}" app/thirdparty/payment-provider
         env:
           REGISTRY: ${{ vars.REGISTRY }}
       - name: push images and capture their digests
@@ -59,6 +71,8 @@ jobs:
           }
           push api digest
           push keycloak keycloak-digest
+          push worker worker-digest
+          push payment-provider payment-provider-digest
           docker logout "$REGISTRY"
       - name: deploy to staging by digest
         env:
@@ -69,6 +83,8 @@ jobs:
           REGISTRY: ${{ vars.REGISTRY }}
           DIGEST: ${{ steps.push.outputs.digest }}
           KEYCLOAK_DIGEST: ${{ steps.push.outputs.keycloak-digest }}
+          WORKER_DIGEST: ${{ steps.push.outputs.worker-digest }}
+          PAYMENT_PROVIDER_DIGEST: ${{ steps.push.outputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
           # The datastores and Keycloak first: the API's migrations run before anything
@@ -77,11 +93,14 @@ jobs:
           helm upgrade --install duebird-data deploy/duebird-data \
             -f deploy/duebird-data/values-staging.yaml \
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
+            --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-staging.yaml \
             --set image.repository="$REGISTRY/duebird/api" \
             --set image.digest="$DIGEST" \
+            --set worker.image.repository="$REGISTRY/duebird/worker" \
+            --set worker.image.digest="$WORKER_DIGEST" \
             --set-string environment=staging \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig

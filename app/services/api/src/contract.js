@@ -115,6 +115,25 @@ export const schemas = {
       },
     },
   },
+  AbuseReport: {
+    type: "object",
+    required: ["reportToken", "reason"],
+    additionalProperties: false,
+    properties: {
+      reportToken: { type: "string", minLength: 43, maxLength: 64 },
+      reason: { type: "string", enum: ["fake", "unwanted", "other"] },
+    },
+  },
+  ProviderEvent: {
+    type: "object",
+    required: ["id", "type", "created", "data"],
+    properties: {
+      id: { type: "string" },
+      type: { type: "string", enum: ["payment.succeeded", "payment.failed", "refund.succeeded", "refund.failed"] },
+      created: { type: "integer" },
+      data: { type: "object" },
+    },
+  },
   BulkRequest: {
     type: "object",
     required: ["action", "invoiceIds"],
@@ -147,10 +166,19 @@ ajv.addSchema({ $id: "contract", components: { schemas } });
 const hasNul = (value) => (typeof value === "string" ? value.includes("\0")
   : value !== null && typeof value === "object" && Object.values(value).some(hasNul));
 
-export function validateBody(schemaName) {
+export function createValidator(schemaName) {
   const validate = ajv.compile({ $ref: `contract#/components/schemas/${schemaName}` });
-  return (req, _res, next) => next(validate(req.body) && !hasNul(req.body) ? undefined : badRequest());
+  return (value) => validate(value) && !hasNul(value);
 }
+
+export function validateBody(schemaName) {
+  const isValid = createValidator(schemaName);
+  return (req, _res, next) => next(isValid(req.body) ? undefined : badRequest());
+}
+
+// For a request that must carry nothing, such as startCheckout (SC-PAY-1.1).
+export const refuseBody = (req, _res, next) =>
+  next(req.get("transfer-encoding") || Number(req.get("content-length") ?? 0) !== 0 ? badRequest() : undefined);
 
 // Leaves the checked values in `req.filters`. As in a body, anything the
 // contract doesn't name is refused.

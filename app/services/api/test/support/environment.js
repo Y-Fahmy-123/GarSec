@@ -14,6 +14,8 @@ export const MAILPIT = env.E2E_MAILPIT_URL ?? `http://127.0.0.1:${env.MAILPIT_PO
 export const AUTH_INTERNAL = "http://localhost:8080";
 export const FAKE_GITHUB = env.E2E_FAKE_GITHUB_URL ?? "http://fake-github:8080";
 
+export const PROVIDER = env.E2E_PROVIDER_URL ?? `http://localhost:${env.PAYMENT_PROVIDER_PORT ?? 8082}`;
+
 const authVia = env.E2E_AUTH_VIA ?? AUTH;
 export const via = (url) => (url.startsWith(AUTH) ? authVia + url.slice(AUTH.length) : url);
 
@@ -77,6 +79,10 @@ export async function mailed(email, pattern, { after = 0 } = {}) {
   }
   throw new Error(`no matching email for ${email}`);
 }
+
+// Runs a program in one of the services of app/compose.yaml.
+export const inService = (service, ...command) => execFileSync("docker", ["compose", "exec", "-T", service, ...command], {
+  cwd: new URL("../../../../", import.meta.url), encoding: "utf8" }).trim();
 
 // Runs SQL as the database's administrator, for what only an outside party could
 // otherwise do, such as publishing a DNS record.

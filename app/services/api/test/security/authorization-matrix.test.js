@@ -106,6 +106,7 @@ const requests = {
     const { id, customerId } = await world.addInvoice(org);
     return { invoiceId: id, body: { ...invoiceFields(customerId), notes: "Changed" } };
   },
+  sendInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org, { customerId: (await world.addCustomer(org, { email: "payer@x.test" })).id })).id }),
   voidInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org)).id }),
   bulkInvoices: async (org) => ({ body: { action: "void", invoiceIds: [(await world.addInvoice(org)).id] } }),
 };
@@ -118,7 +119,7 @@ const send = (row, { body, ...ids }, token, orgId = a.id) => world.call(row.meth
 
 // Everything a refused request might have changed.
 const snapshot = async () => JSON.stringify(await Promise.all(
-  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
+  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
 
 function assertCell(res, expected, label) {
   if (expected === "allow") return assert.ok(res.status >= 200 && res.status < 300, `${label}: ${res.status} ${res.text}`);
@@ -146,7 +147,7 @@ test("every served operation answers every caller as the matrix says", async () 
       cells += 1;
     }
   }
-  assert.equal(cells, 20 * 12);
+  assert.equal(cells, 21 * 12);
 });
 
 test("another organization's ID in the caller's own path is a 404", async () => {

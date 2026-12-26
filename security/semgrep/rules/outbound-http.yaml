@@ -78,6 +78,8 @@ rules:
       - pattern: from requests import $X
       - pattern: import httpx
       - pattern: from httpx import $X
+      - pattern: import httpcore
+      - pattern: from httpcore import $X
       - pattern: import aiohttp
       - pattern: from aiohttp import $X
       - pattern: import urllib3

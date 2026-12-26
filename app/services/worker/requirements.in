@@ -1,0 +1,5 @@
+# What the worker runs on. requirements.txt is made from this: see README.md.
+celery[redis]==5.7.0
+psycopg[binary]==3.3.11
+# httpx's own transport layer: the safe client needs to own the connection.
+httpcore==1.0.9
