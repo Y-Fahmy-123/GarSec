@@ -16,7 +16,7 @@ after(() => world.close());
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const claims = () => ({
-  typ: "Bearer", iss: world.keycloak.issuer, aud: "duebird-api", sub, email_verified: true, iat: 1, exp: Math.floor(Date.now() / 1000) + 300,
+  typ: "Bearer", iss: world.keycloak.issuer, aud: "duebird-api", sub, email: nile.email, email_verified: true, iat: 1, auth_time: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 300,
 });
 
 async function assertRefused(options) {
@@ -27,7 +27,7 @@ async function assertRefused(options) {
 }
 
 test("control: a valid token is accepted, so the refusals below mean something", async () => {
-  const res = await world.call("GET", "/v1/me", { token: await world.keycloak.sign({ claims: { sub } }) });
+  const res = await world.call("GET", "/v1/me", { token: await world.keycloak.sign({ claims: { email: nile.email, sub, email: nile.email } }) });
   assert.equal(res.status, 200);
   assert.equal(res.json.email, nile.email);
 });
@@ -41,53 +41,59 @@ test("malformed credentials", async () => {
 });
 
 test("expired token", async () => {
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub }, expiresAt: Math.floor(Date.now() / 1000) - 1 }) });
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, email: nile.email }, expiresAt: Math.floor(Date.now() / 1000) - 1 }) });
 });
 
 test("signed by the wrong key, with the realm's key ID", async () => {
   const { privateKey } = await generateKeyPair("RS256");
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub }, key: privateKey }) });
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, email: nile.email }, key: privateKey }) });
 });
 
 test("unknown key ID", async () => {
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub }, header: { kid: "other" } }) });
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, email: nile.email }, header: { kid: "other" } }) });
 });
 
 test("wrong issuer: another realm on the same Keycloak", async () => {
-  const iss = world.keycloak.issuer.replace(/duebird$/, "duebird-sso");
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub, iss } }) });
+  const iss = world.keycloak.issuer.replace(/duebird$/, "duebird-staff");
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, iss } }) });
 });
 
 test("wrong or missing audience", async () => {
   for (const aud of ["account", undefined]) {
-    await assertRefused({ token: await world.keycloak.sign({ claims: { sub, aud } }) });
+    await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, aud } }) });
   }
 });
 
 test("a token of another type, such as an ID token", async () => {
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub, typ: "ID" } }) });
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, typ: "ID" } }) });
 });
 
 test("an account whose email isn't verified (SC-ORG-1.2)", async () => {
   for (const email_verified of [false, undefined, "true"]) {
-    await assertRefused({ token: await world.keycloak.sign({ claims: { sub, email_verified } }) });
+    await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, email_verified } }) });
+  }
+});
+
+test("a token that doesn't say when or as whom the person signed in", async () => {
+  for (const missing of [{ auth_time: undefined }, { auth_time: "now" }, { email: undefined }, { email: "nobody" }]) {
+    await assertRefused({ token: await world.keycloak.sign({ claims: { sub, email: nile.email, ...missing } }) });
   }
 });
 
 test("alg none", () => assertRefused({ token: `${b64({ alg: "none" })}.${b64(claims())}.` }));
 
 test("HS256 signed with the realm's public key", async () => {
-  const input = `${b64({ alg: "HS256", kid: "realm-key" })}.${b64(claims())}`;
+  const input = `${b64({ alg: "HS256", kid: "duebird-key" })}.${b64(claims())}`;
   const signature = createHmac("sha256", await exportSPKI(world.keycloak.publicKey)).update(input).digest("base64url");
   await assertRefused({ token: `${input}.${signature}` });
 });
 
 test("a valid token for an account with no organization", async () => {
-  await assertRefused({ token: await world.keycloak.sign({ claims: { sub: "00000000-0000-4000-8000-000000000000" } }) });
+  await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub: "00000000-0000-4000-8000-000000000000" } }) });
 });
 
 test("refusals are logged without the token (SC-X.9)", async () => {
-  const token = await world.keycloak.sign({ claims: { sub, aud: "account" } });
+  const token = await world.keycloak.sign({ claims: { email: nile.email, sub, aud: "account" } });
   world.logs.length = 0;
   await world.call("GET", "/v1/me", { token });
   assert.equal(world.logs[0].event, "auth.request_refused");
@@ -98,7 +104,7 @@ test("unreachable signing keys deny the request instead of allowing it", async (
   // A fresh API, so no keys are cached.
   const fresh = await startWorld();
   try {
-    const token = await fresh.keycloak.sign({ claims: { sub } });
+    const token = await fresh.keycloak.sign({ claims: { sub, email: nile.email } });
     fresh.keycloak.state.failWith = 500;
     const res = await fresh.call("GET", "/v1/me", { token });
     assert.equal(res.status, 503);

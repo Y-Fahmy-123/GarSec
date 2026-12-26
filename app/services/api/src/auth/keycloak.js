@@ -1,8 +1,8 @@
 // Calls to Keycloak's admin API, all through the safe client passed in. People
-// sign in at Keycloak itself (authorization code flow), never through this API.
+// sign in at Keycloak itself, never through this API, which holds no passwords.
 import { OutboundError } from "../http/safe-client.js";
 
-const VERIFICATION_LIFETIME_SECONDS = 24 * 60 * 60; // SC-ORG-1.2
+const DAY_SECONDS = 24 * 60 * 60;
 const UUID = /\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
 function parse(response) {
@@ -14,13 +14,12 @@ function parse(response) {
 }
 
 export function createKeycloak(config, http) {
-  const tokenUrl = `${config.url}/realms/${encodeURIComponent(config.realm)}/protocol/openid-connect/token`;
-  const usersUrl = `${config.url}/admin/realms/${encodeURIComponent(config.realm)}/users`;
+  const { direct, sso } = config;
 
-  async function adminHeaders() {
-    // A service account limited to managing users in this realm, not
-    // Keycloak's own administrator.
-    const response = await http.request(tokenUrl, {
+  // As a service account limited to users (and, in the duebird-sso realm,
+  // providers), not Keycloak's own administrator.
+  async function admin({ realm }) {
+    const response = await http.request(`${config.url}/realms/${encodeURIComponent(realm)}/protocol/openid-connect/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -31,46 +30,86 @@ export function createKeycloak(config, http) {
     });
     const token = response.status === 200 && parse(response).access_token;
     if (!token) throw new OutboundError("admin_sign_in_failed");
-    return { authorization: `Bearer ${token}` };
+    return async function send(method, path, body, { expect = [204] } = {}) {
+      const answer = await http.request(`${config.url}/admin/realms/${encodeURIComponent(realm)}${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body && { "content-type": "application/json" }) },
+        body: body && JSON.stringify(body),
+      });
+      if (!expect.includes(answer.status)) throw new OutboundError("keycloak_refused");
+      return answer;
+    };
+  }
+
+  async function findUser(send, email) {
+    const users = parse(await send("GET", `/users?exact=true&email=${encodeURIComponent(email)}`, undefined, { expect: [200] }));
+    const user = users.find((entry) => entry.email?.toLowerCase() === email);
+    if (!user) throw new OutboundError("user_not_found");
+    return user;
   }
 
   return {
-    // The account can't sign in until its email is verified.
-    // Resolves to { subject }, or { rejected: "exists" | "invalid" }.
-    async createUser({ email, password }) {
-      const headers = await adminHeaders();
-      const response = await http.request(usersUrl, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({
-          username: email,
-          email,
-          enabled: true,
-          emailVerified: false,
-          requiredActions: ["VERIFY_EMAIL"],
-          credentials: [{ type: "password", value: password, temporary: false }],
-        }),
-      });
-      if (response.status === 409) return { rejected: "exists" };
-      if (response.status === 400) return { rejected: "invalid" };
-      const subject = response.status === 201 && UUID.exec(response.headers.location ?? "")?.[1];
-      if (!subject) throw new OutboundError("create_user_failed");
-      return { subject };
+    // Makes sure there is an account for this email, and never sets a password.
+    // `verified`: the caller has just proved that they receive its mail. If
+    // nobody had before, any password on it may be a stranger's and is removed
+    // (T-IDN-28). Resolves to { subject, created }.
+    async ensureAccount(email, { verified }) {
+      const send = await admin(direct);
+      const response = await send("POST", "/users", { username: email, email, enabled: true, emailVerified: verified },
+        { expect: [201, 409] });
+      if (response.status === 201) {
+        const subject = UUID.exec(response.headers.location ?? "")?.[1];
+        if (!subject) throw new OutboundError("unreadable_response");
+        return { subject, created: true };
+      }
+      const user = await findUser(send, email);
+      if (verified && !user.emailVerified) {
+        const path = `/users/${encodeURIComponent(user.id)}`;
+        const credentials = parse(await send("GET", `${path}/credentials`, undefined, { expect: [200] }));
+        for (const { id } of credentials) await send("DELETE", `${path}/credentials/${encodeURIComponent(id)}`);
+        await send("PUT", path, { ...user, emailVerified: true, requiredActions: [] });
+      }
+      return { subject: user.id, created: false };
     },
 
-    async sendVerificationEmail(subject) {
-      const response = await http.request(
-        `${usersUrl}/${encodeURIComponent(subject)}/send-verify-email?lifespan=${VERIFICATION_LIFETIME_SECONDS}`,
-        { method: "PUT", headers: await adminHeaders() });
-      if (response.status !== 204) throw new OutboundError("verification_email_failed");
+    // Keycloak emails a link for choosing a password, valid for 24 hours.
+    async sendPasswordSetup(subject) {
+      const send = await admin(direct);
+      const query = new URLSearchParams({ lifespan: DAY_SECONDS, client_id: "duebird-spa", redirect_uri: `${config.appUrl}/` });
+      await send("PUT", `/users/${encodeURIComponent(subject)}/execute-actions-email?${query}`, ["UPDATE_PASSWORD"], { expect: [200, 204] });
     },
 
-    async deleteUser(subject) {
-      const response = await http.request(`${usersUrl}/${encodeURIComponent(subject)}`, {
-        method: "DELETE",
-        headers: await adminHeaders(),
-      });
-      if (response.status !== 204 && response.status !== 404) throw new OutboundError("delete_user_failed");
+    // Ends every session of the person's own account and of their accounts from
+    // organizations' providers.
+    async endSessions({ subject, ssoSubjects = [] }) {
+      for (const [realm, subjects] of [[direct, subject ? [subject] : []], [sso, ssoSubjects]]) {
+        if (subjects.length === 0) continue;
+        const send = await admin(realm);
+        for (const id of subjects) await send("POST", `/users/${encodeURIComponent(id)}/logout`, undefined, { expect: [204, 404] });
+      }
+    },
+
+    // Saves an organization's provider in the duebird-sso realm. `keep` updates
+    // it in place, so people keep their accounts. Without it the old provider is
+    // deleted first, and nobody's old identity carries over.
+    async saveProvider(alias, { providerId, config: settings, mappers }, { keep }) {
+      const send = await admin(sso);
+      const path = "/identity-provider/instances";
+      const provider = {
+        alias, providerId, enabled: true, trustEmail: false, storeToken: false, linkOnly: false,
+        firstBrokerLoginFlowAlias: "sso-never-link",
+        config: { ...settings, syncMode: "FORCE" },
+      };
+      if (keep) {
+        const { status } = await send("PUT", `${path}/${encodeURIComponent(alias)}`, provider, { expect: [204, 404] });
+        if (status === 204) return;
+      } else {
+        await send("DELETE", `${path}/${encodeURIComponent(alias)}`, undefined, { expect: [204, 404] });
+      }
+      await send("POST", path, provider, { expect: [201] });
+      for (const mapper of mappers) {
+        await send("POST", `${path}/${encodeURIComponent(alias)}/mappers`, { ...mapper, identityProviderAlias: alias }, { expect: [201] });
+      }
     },
   };
 }

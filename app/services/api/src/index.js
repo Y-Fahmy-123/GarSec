@@ -5,7 +5,8 @@ import { createTokenVerifier } from "./auth/tokens.js";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
 import { createPool } from "./db/pool.js";
-import { createSafeClient } from "./http/safe-client.js";
+import { createPublicClient, createSafeClient } from "./http/safe-client.js";
+import { createMailer } from "./mail/mailer.js";
 import { createRedisStore } from "./ratelimit/redis-store.js";
 
 const config = loadConfig();
@@ -14,13 +15,15 @@ const environment = process.env.DUEBIRD_ENV || "local";
 
 const pool = createPool(config.databaseUrl);
 const keycloakHttp = createSafeClient({ allowedOrigins: [config.keycloak.url], internal: true });
-
 const rateLimitStore = createRedisStore(config.redisUrl);
 
 const app = createApp({
   database: createDatabase(pool),
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
   verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),
+  mailer: createMailer(config.mail),
+  publicHttp: createPublicClient(),
+  ssoIssuer: config.keycloak.sso.issuer,
   rateLimitStore,
   trustedProxies: config.trustedProxies,
   version,

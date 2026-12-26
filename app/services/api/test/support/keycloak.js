@@ -1,11 +1,11 @@
-// A stand-in for Keycloak over real HTTP: JWKS and the admin calls the API
-// makes. test/e2e runs against the real one.
+// A stand-in for Keycloak over real HTTP: each realm's keys and the admin calls
+// the API makes. test/e2e runs against the real one.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
-export const REALM = "duebird";
 export const AUDIENCE = "duebird-api";
+export const seconds = (offset = 0) => Math.floor(Date.now() / 1000) + offset;
 
 const read = async (req) => {
   let text = "";
@@ -14,51 +14,74 @@ const read = async (req) => {
 };
 
 export async function startKeycloak() {
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const jwk = { ...(await exportJWK(publicKey)), kid: "realm-key", alg: "RS256", use: "sig" };
-  const users = new Map(); // email -> the account as created, plus { subject, mailed }
+  const realms = {};
+  for (const name of ["duebird", "duebird-sso"]) {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    realms[name] = { publicKey, privateKey, jwk: { ...(await exportJWK(publicKey)), kid: `${name}-key`, alg: "RS256", use: "sig" } };
+  }
+  const users = new Map(); // email -> { subject, emailVerified, credentials, mailed }
+  const providers = new Map(); // alias -> { ...provider, mappers }
+  const signedOut = []; // [realm, subject]
   const state = { failWith: null, mailFails: false };
-  let issuer;
+  let url;
+  const issuerOf = (realm) => `${url}/realms/${realm}`;
 
-  function sign({ claims = {}, key = privateKey, header = {}, expiresAt = "5m" } = {}) {
-    return new SignJWT({ typ: "Bearer", iss: issuer, aud: AUDIENCE, email_verified: true, ...claims })
-      .setProtectedHeader({ alg: "RS256", kid: "realm-key", ...header })
-      .setIssuedAt().setExpirationTime(expiresAt).sign(key);
+  function sign({ realm = "duebird", claims = {}, key, header = {}, expiresAt = "5m" } = {}) {
+    return new SignJWT({ typ: "Bearer", iss: issuerOf(realm), aud: AUDIENCE, email_verified: true, auth_time: seconds(), acr: "password", ...claims })
+      .setProtectedHeader({ alg: "RS256", kid: `${realm}-key`, ...header })
+      .setIssuedAt().setExpirationTime(expiresAt).sign(key ?? realms[realm]?.privateKey ?? realms.duebird.privateKey);
+  }
+
+  const describe = ([email, user]) => ({ id: user.subject, username: email, email, emailVerified: user.emailVerified, enabled: true });
+  const bySubject = (subject) => [...users].find(([, user]) => user.subject === subject);
+
+  async function answerAdmin(req, realm, path, query) {
+    if (req.headers.authorization !== `Bearer admin-${realm}`) return [401, {}];
+    const body = ["POST", "PUT"].includes(req.method) ? JSON.parse(await read(req) || "null") : undefined;
+    const [, kind, id, action, extra] = path.split("/");
+    if (kind === "users" && action === "logout") return signedOut.push([realm, id]), [204];
+    if (kind === "users" && realm === "duebird") {
+      if (req.method === "POST") {
+        if (users.has(body.email)) return [409, { errorMessage: "User exists with same email" }];
+        const subject = randomUUID();
+        users.set(body.email, { subject, emailVerified: body.emailVerified, credentials: body.credentials ?? [], mailed: null });
+        return [201, undefined, { location: `${url}/admin/realms/${realm}/users/${subject}` }];
+      }
+      if (!id) return [200, [...users].filter(([email]) => email === query.get("email")).map(describe)];
+      const user = bySubject(id)?.[1];
+      if (!user) return [404, {}];
+      if (action === "credentials" && req.method === "GET") return [200, user.credentials.map((_, index) => ({ id: `c${index}`, type: "password" }))];
+      if (action === "credentials") return user.credentials.splice(Number(extra.slice(1)), 1), [204];
+      if (action === "execute-actions-email") {
+        if (state.mailFails) return [500, { errorMessage: "Failed to send execute actions email" }];
+        user.mailed = { actions: body, lifespan: query.get("lifespan") };
+        return [204];
+      }
+      if (req.method === "PUT") return user.emailVerified = body.emailVerified, [204];
+    }
+    if (kind === "identity-provider" && realm === "duebird-sso") {
+      const [, , , alias, mappers] = path.split("/");
+      if (mappers) return providers.get(alias).mappers.push(body), [201];
+      if (req.method === "POST") return providers.set(body.alias, { ...body, mappers: [] }), [201];
+      if (!providers.has(alias)) return [404, {}];
+      if (req.method === "DELETE") return providers.delete(alias), [204];
+      return providers.set(alias, { ...body, mappers: providers.get(alias).mappers }), [204];
+    }
+    return [404, {}];
   }
 
   async function answer(req) {
     if (state.failWith) return [state.failWith, { error: "server_error", error_description: "at com.keycloak.Db:42" }];
-    const { pathname } = new URL(req.url, "http://localhost");
-    if (pathname === `/realms/${REALM}/protocol/openid-connect/certs`) return [200, { keys: [jwk] }];
-
-    if (pathname === `/realms/${REALM}/protocol/openid-connect/token`) {
+    const { pathname, searchParams } = new URL(req.url, "http://localhost");
+    const [, realm, path] = /^(?:\/admin)?\/realms\/([^/]+)(.*)$/.exec(pathname) ?? [];
+    if (!realms[realm]) return [404, {}];
+    if (pathname.startsWith("/admin/")) return answerAdmin(req, realm, path, searchParams);
+    if (path === "/protocol/openid-connect/certs") return [200, { keys: [realms[realm].jwk] }];
+    if (path === "/protocol/openid-connect/token") {
       const form = new URLSearchParams(await read(req));
       if (form.get("client_secret") !== "test") return [401, { error: "invalid_client" }];
-      if (form.get("grant_type") === "client_credentials") return [200, { access_token: "admin" }];
+      if (form.get("grant_type") === "client_credentials") return [200, { access_token: `admin-${realm}` }];
       return [400, { error: "unauthorized_client" }];
-    }
-
-    const usersPath = `/admin/realms/${REALM}/users`;
-    if (pathname.startsWith(usersPath)) {
-      if (req.headers.authorization !== "Bearer admin") return [401, {}];
-      if (req.method === "DELETE") {
-        const subject = pathname.slice(usersPath.length + 1);
-        for (const [email, user] of users) if (user.subject === subject) users.delete(email);
-        return [204];
-      }
-      if (req.method === "PUT") {
-        const [subject, action] = pathname.slice(usersPath.length + 1).split("/");
-        const user = [...users.values()].find((candidate) => candidate.subject === subject);
-        if (!user || action !== "send-verify-email") return [404, {}];
-        if (state.mailFails) return [500, { errorMessage: "Failed to send verify email" }];
-        user.mailed = { lifespan: new URL(req.url, "http://localhost").searchParams.get("lifespan") };
-        return [204];
-      }
-      const { email, ...account } = JSON.parse(await read(req));
-      if (users.has(email)) return [409, { errorMessage: "User exists with same email" }];
-      const subject = randomUUID();
-      users.set(email, { ...account, subject, mailed: null });
-      return [201, undefined, { location: `${issuer.replace("/realms", "/admin/realms")}/users/${subject}` }];
     }
     return [404, {}];
   }
@@ -69,15 +92,15 @@ export async function startKeycloak() {
     res.end(body && JSON.stringify(body));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const url = `http://127.0.0.1:${server.address().port}`;
-  issuer = `${url}/realms/${REALM}`;
+  url = `http://127.0.0.1:${server.address().port}`;
 
   return {
     config: {
-      url, realm: REALM, issuer, audience: AUDIENCE,
+      url, audience: AUDIENCE, appUrl: "https://app.test",
+      direct: { realm: "duebird", issuer: issuerOf("duebird") }, sso: { realm: "duebird-sso", issuer: issuerOf("duebird-sso") },
       adminClientId: "duebird-provisioner", adminClientSecret: "test",
     },
-    issuer, publicKey, sign, state, users,
+    issuer: issuerOf("duebird"), publicKey: realms.duebird.publicKey, sign, state, users, providers, signedOut,
     close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }),
   };
 }

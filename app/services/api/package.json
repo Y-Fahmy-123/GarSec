@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test \"src/**/*.test.js\" \"test/security/*.test.js\"",
-    "test:e2e": "node --env-file=../../.env --test test/e2e/org-login.e2e.js",
+    "test:e2e": "node --env-file=../../.env --test \"test/e2e/*.e2e.js\"",
     "lint": "echo 'lint: add eslint in S1' "
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "ajv-formats": "3.0.1",
     "express": "4.21.2",
     "jose": "6.3.1",
+    "nodemailer": "11.4.0",
     "pg": "8.23.1",
     "undici": "7.30.5"
   },

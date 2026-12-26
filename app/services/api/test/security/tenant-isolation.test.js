@@ -11,7 +11,10 @@ before(async () => {
   world = await startWorld();
   await world.signUp(nile);
   await world.signUp(delta);
-  const contextOf = (org) => world.db.database.resolveCaller(world.keycloak.users.get(org.email).subject);
+  const contextOf = async (org) => {
+    const { user, memberships } = await world.db.database.resolveCaller(world.keycloak.users.get(org.email).subject);
+    return { ...memberships[0], userId: user.id };
+  };
   a = await contextOf(nile);
   b = await contextOf(delta);
 });
@@ -19,7 +22,7 @@ after(() => world.close());
 
 test("each owner sees only their own organization, whatever the request names", async () => {
   const [rowB] = await world.db.inspect("SELECT id, public_id FROM organizations WHERE name = $1", [delta.organizationName]);
-  const token = await world.signIn(nile);
+  const token = await world.signIn(nile.email);
   const guesses = [
     ["/v1/me", {}],
     [`/v1/me?orgId=${rowB.public_id}&organizationId=${rowB.id}`, {}],
@@ -35,7 +38,7 @@ test("each owner sees only their own organization, whatever the request names", 
 });
 
 test("concurrent requests for A and B never mix", async () => {
-  const tokens = [await world.signIn(nile), await world.signIn(delta)];
+  const tokens = [await world.signIn(nile.email), await world.signIn(delta.email)];
   const answers = await Promise.all(Array.from({ length: 20 }, (_, i) =>
     world.call("GET", "/v1/me", { token: tokens[i % 2] })));
   answers.forEach((res, i) => assert.equal(res.json.email, [nile, delta][i % 2].email));
@@ -43,7 +46,7 @@ test("concurrent requests for A and B never mix", async () => {
 
 test("the repository doesn't return B's user to A, even with the right ID", async () => {
   assert.notEqual(a.organizationId, b.organizationId);
-  const find = (context, userId) => world.db.database.withOrganization(context, ({ users }) => users.findById(userId));
+  const find = (context, userId) => world.db.database.withOrganization(context, ({ members }) => members.findByUser(userId));
   assert.equal((await find(b, b.userId)).email, delta.email); // control: the ID is real
   assert.equal(await find(a, b.userId), null);
 });
@@ -58,8 +61,8 @@ test("the repository can't be used without an organization", async () => {
 // switch one off to check the other alone.
 test("the repository's own filter holds without row-level security", async () => {
   const asSuperuser = async (text, values) => ({ rows: await world.db.inspect(text, values) });
-  assert.equal((await createRepositories(asSuperuser, b).users.findById(b.userId)).email, delta.email); // control
-  assert.equal(await createRepositories(asSuperuser, a).users.findById(b.userId), null);
+  assert.equal((await createRepositories(asSuperuser, b).members.findByUser(b.userId)).email, delta.email); // control
+  assert.equal(await createRepositories(asSuperuser, a).members.findByUser(b.userId), null);
 });
 
 test("the organization ends with its transaction, even if the reset is lost", async () => {
@@ -69,7 +72,7 @@ test("the organization ends with its transaction, even if the reset is lost", as
       return { ...client, query: async (text, values) => (text.startsWith("RESET") ? undefined : client.query(text, values)) };
     },
   });
-  await noReset.withOrganization(a, ({ users }) => users.findById(a.userId));
+  await noReset.withOrganization(a, ({ members }) => members.findByUser(a.userId));
   await assert.rejects(asApi(null, "SELECT * FROM users"));
 });
 
@@ -93,15 +96,35 @@ test("a query with no filter still returns only the current organization", async
 });
 
 test("a query with no organization set fails, including on a reused connection", async () => {
-  for (const table of ["users", "organizations"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
+  for (const table of ["users", "organizations", "memberships"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
 });
 
-test("A can't write a row into B", async () => {
-  await assert.rejects(
-    asApi(a.organizationId,
-      "INSERT INTO users (organization_id, keycloak_subject, email, display_name, role) VALUES ($1, 'x', 'x', 'x', 'owner')",
-      [b.organizationId]),
-    /row-level security/);
+test("A can't write into B, table by table", async () => {
+  const org = b.organizationId;
+  for (const [text, values] of [
+    ["INSERT INTO memberships (organization_id, user_id, role) VALUES ($1, $2, 'owner')", [org, a.userId]],
+    ["INSERT INTO invites (organization_id, email, role, token_hash, invited_by, expires_at) VALUES ($1, 'x', 'owner', 'x', $2, now())", [org, a.userId]],
+    ["INSERT INTO sso_configs (organization_id, protocol, issuer, version) VALUES ($1, 'saml', 'x', gen_random_uuid())", [org]],
+    ["INSERT INTO sso_domains (organization_id, domain, txt_token) VALUES ($1, 'x', 'x')", [org]],
+    ["INSERT INTO user_identities (organization_id, user_id, subject) VALUES ($1, $2, 'x')", [org, a.userId]],
+  ]) await assert.rejects(asApi(a.organizationId, text, values), /row-level security/, text);
+  // Updates and deletes find nothing to change.
+  for (const text of [
+    "UPDATE memberships SET role = 'viewer' WHERE organization_id = $1 RETURNING id",
+    "UPDATE users SET sessions_ended_at = now() WHERE id IN (SELECT user_id FROM memberships WHERE organization_id = $1) RETURNING id",
+  ]) assert.deepEqual(await asApi(a.organizationId, text, [org]), []);
+});
+
+test("a user row can't be changed outside an organization the person is in", async () => {
+  assert.deepEqual(await asApi(a.organizationId, "UPDATE users SET sessions_ended_at = now() WHERE id = $1 RETURNING id", [b.userId]), []);
+  assert.equal((await asApi(b.organizationId, "UPDATE users SET sessions_ended_at = now() WHERE id = $1 RETURNING id", [b.userId])).length, 1); // control
+  for (const text of ["UPDATE users SET email = 'x'", "INSERT INTO users (email, display_name) VALUES ('x', 'x')", "DELETE FROM users"]) {
+    await assert.rejects(asApi(a.organizationId, text), /permission denied/, text);
+  }
+});
+
+test("pending signups can't be read, only used with their token", async () => {
+  await assert.rejects(asApi(a.organizationId, "SELECT * FROM signups"), /permission denied/);
 });
 
 // Row-level security skips a table's owner, and FORCE is off because
