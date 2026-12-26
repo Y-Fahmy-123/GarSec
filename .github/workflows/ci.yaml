@@ -1,0 +1,35 @@
+# The ONE workflow the public GitHub mirror runs. The real pipeline — with the
+# deliberately poisonable parts — lives in the local Gitea "company-in-a-box",
+# never here, so nobody can open a fork PR and run code on a runner holding
+# tokens (injection protocol, point 3).
+#
+# This is hardened on purpose, as a reference: least-privilege token, SHA-pinned
+# actions, no secrets, no deploy. It only lints and tests.
+name: ci
+on:
+  push:
+    branches: [main, training]
+  pull_request:
+
+permissions:
+  contents: read        # read-only token
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+        with: { fetch-depth: 0 }
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@44c470ffc35caa8b1eb3e8012ca53c2f9bea4eb5  # v2.3.7
+        env:
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af  # v4.1.0
+        with: { node-version: "22" }
+      - run: make -C app install SERVICE=api
+      - run: make -C app test SERVICE=api

@@ -1,0 +1,69 @@
+# Duebird pipeline (Gitea Actions). Built to platform design 1.0.
+#
+# Pull request        -> build + test on the BUILD runner (no deploy keys).
+# Push to main (merge) -> build + test, push image, deploy to STAGING by digest.
+#
+# Controls from the threat model:
+#   T-CICD-06/20  build/test runs on `build`; only the deploy job runs on
+#                 `deploy`, which is the only runner holding a kubeconfig.
+#   T-CICD-08     the deploy job checks out `main` and runs its Makefile, never
+#                 a pull request's. Deploy jobs only run on a push to main anyway.
+#   T-CICD-12     the registry token is used only in the login/push step, never
+#                 as a build argument or baked into a layer.
+#   T-CICD-13     staging deploys the exact image DIGEST this run built, not a tag.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: install
+        run: make -C app install SERVICE=api
+      - name: test
+        run: make -C app test SERVICE=api
+
+  publish-and-deploy:
+    # Only on a push to main. Pull requests never reach this job, so a PR never
+    # touches the registry token or the kubeconfig.
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: build-test
+    runs-on: deploy
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: build image
+        run: docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+      - name: push image and capture digest
+        id: push
+        env:
+          REGISTRY: ${{ vars.REGISTRY }}
+          CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}   # used ONLY here (T-CICD-12)
+        run: |
+          echo "$CI_BOT_TOKEN" | docker login "$REGISTRY" -u ci-bot --password-stdin
+          docker push "$REGISTRY/duebird/api:${GITHUB_SHA}"
+          # The digest is what we deploy — never the moving tag (T-CICD-13).
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$REGISTRY/duebird/api:${GITHUB_SHA}" | cut -d@ -f2)
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          docker logout "$REGISTRY"
+      - name: deploy to staging by digest
+        env:
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_STAGING }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
+          helm upgrade --install duebird-api deploy/duebird \
+            -f deploy/duebird/values-staging.yaml \
+            --set image.repository="$REGISTRY/duebird/api" \
+            --set image.digest="$DIGEST" \
+            --set-string environment=staging \
+            --wait --timeout 3m
+          rm -f /tmp/kubeconfig
