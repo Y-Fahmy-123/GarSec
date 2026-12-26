@@ -42,6 +42,24 @@ spec:
               value: {{ printf "redis://duebird_api@%s:%v" .Values.redis.host .Values.redis.port | quote }}
             - name: REDIS_PASSWORD
               valueFrom: { secretKeyRef: { name: duebird-app, key: redis-password } }
+            # The payment event handler's own role.
+            - name: PAYMENTS_DATABASE_URL
+              value: {{ printf "postgres://duebird_payments@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
+            {{- include "duebird.secretEnv" (list "PAYMENTS_DATABASE_PASSWORD" "db-payments-password") | nindent 12 }}
+            - name: JOBS_REDIS_URL
+              value: {{ printf "redis://duebird_api@%s:%v" .Values.redisJobs.host .Values.redisJobs.port | quote }}
+            {{- include "duebird.secretEnv" (list "JOBS_REDIS_PASSWORD" "jobs-api-password") | nindent 12 }}
+            - name: PAYMENT_PROVIDER_URL
+              value: {{ .Values.payments.providerUrl | quote }}
+            - name: PAYMENT_PROVIDER_IS_MOCK
+              value: {{ .Values.payments.isMock | quote }}
+            - name: PAYMENT_CHECKOUT_URL
+              value: {{ required "payments.checkoutUrl is required" .Values.payments.checkoutUrl | quote }}
+            # Opens and expires checkouts only. The full key is worker-money's (SC-X.18).
+            {{- include "duebird.secretEnv" (list "PAYMENT_CHECKOUT_KEY" "payment-checkout-key") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "PAYMENT_WEBHOOK_SECRETS" "payment-webhook-secrets") | nindent 12 }}
+            - name: PAY_URL
+              value: {{ required "payUrl is required" .Values.payUrl | quote }}
             - name: TRUSTED_PROXIES
               value: {{ .Values.trustedProxies | quote }}
             - name: KEYCLOAK_URL

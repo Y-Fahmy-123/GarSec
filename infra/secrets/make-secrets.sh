@@ -11,6 +11,18 @@ KUBECTL="${KUBECTL:-kubectl}"
 : "${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD}"
 : "${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}"
 : "${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET}"
+: "${DB_WORKER_PASSWORD:?set DB_WORKER_PASSWORD}"
+: "${DB_RECON_PASSWORD:?set DB_RECON_PASSWORD}"
+: "${DB_PAYMENTS_PASSWORD:?set DB_PAYMENTS_PASSWORD}"
+: "${JOBS_API_PASSWORD:?set JOBS_API_PASSWORD}"
+: "${JOBS_GENERAL_PASSWORD:?set JOBS_GENERAL_PASSWORD}"
+: "${JOBS_MONEY_PASSWORD:?set JOBS_MONEY_PASSWORD}"
+: "${JOBS_BEAT_PASSWORD:?set JOBS_BEAT_PASSWORD}"
+: "${PAYMENT_CHECKOUT_KEY:?set PAYMENT_CHECKOUT_KEY}"
+: "${PAYMENT_PROVIDER_KEY:?set PAYMENT_PROVIDER_KEY}"
+: "${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET}"
+# What the API accepts. While the secret is being changed: "new,old" (ADR-001).
+PAYMENT_WEBHOOK_SECRETS="${PAYMENT_WEBHOOK_SECRETS:-$PAYMENT_WEBHOOK_SECRET}"
 # Generate a signing key if one isn't supplied.
 SIGNING_KEY="${SIGNING_KEY:-$(openssl rand -base64 48)}"
 
@@ -33,6 +45,17 @@ $KUBECTL create secret generic duebird-app -n "$NS" \
   --from-literal=keycloak-db-password="$KEYCLOAK_DB_PASSWORD" \
   --from-literal=keycloak-admin-password="$KEYCLOAK_ADMIN_PASSWORD" \
   --from-literal=keycloak-admin-client-secret="$KEYCLOAK_ADMIN_CLIENT_SECRET" \
+  --from-literal=db-worker-password="$DB_WORKER_PASSWORD" \
+  --from-literal=db-recon-password="$DB_RECON_PASSWORD" \
+  --from-literal=db-payments-password="$DB_PAYMENTS_PASSWORD" \
+  --from-literal=jobs-api-password="$JOBS_API_PASSWORD" \
+  --from-literal=jobs-general-password="$JOBS_GENERAL_PASSWORD" \
+  --from-literal=jobs-money-password="$JOBS_MONEY_PASSWORD" \
+  --from-literal=jobs-beat-password="$JOBS_BEAT_PASSWORD" \
+  --from-literal=payment-checkout-key="$PAYMENT_CHECKOUT_KEY" \
+  --from-literal=payment-provider-key="$PAYMENT_PROVIDER_KEY" \
+  --from-literal=payment-webhook-secret="$PAYMENT_WEBHOOK_SECRET" \
+  --from-literal=payment-webhook-secrets="$PAYMENT_WEBHOOK_SECRETS" \
   --from-literal=signing-key="$SIGNING_KEY" \
   ${SOCIAL[@]+"${SOCIAL[@]}"} \
   --dry-run=client -o yaml | $KUBECTL apply -f -

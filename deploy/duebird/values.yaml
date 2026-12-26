@@ -11,6 +11,15 @@ image:
   digest: ""             # e.g. sha256:abc123...
   pullPolicy: IfNotPresent
 
+# worker-general, worker-money and the scheduler: one image, by digest.
+worker:
+  image:
+    repository: ""       # e.g. git.duebird.local/duebird/worker
+    digest: ""
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits:   { cpu: 500m, memory: 256Mi }
+
 service:
   port: 8080
 
@@ -26,6 +35,18 @@ database:
 redis:
   host: redis-sessions
   port: 6379
+
+# The jobs instance.
+redisJobs:
+  host: redis-jobs
+  port: 6379
+
+payments:
+  providerUrl: http://payment-provider:8080
+  # Lets the two clients of the provider use a private address without TLS. With a
+  # real provider this is false, and anything but public HTTPS is refused.
+  isMock: true
+  checkoutUrl: ""        # the provider's page as payers see it, set per environment
 
 # Addresses or subnets of the edge proxy, comma-separated. Rate limits count
 # client IPs, except for signed-in people, who are counted themselves. While this is empty, the API counts the address that connects to
@@ -45,6 +66,9 @@ keycloak:
 # The web app's address, for links in email. Set per environment; the same as
 # keycloak.appUrl in the duebird-data chart.
 appUrl: ""
+
+# Where payers open an invoice, for links in email. Set per environment.
+payUrl: ""
 
 mail:
   host: mailpit

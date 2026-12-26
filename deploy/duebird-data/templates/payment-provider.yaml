@@ -1,0 +1,72 @@
+{{- if .Values.paymentProvider.enabled -}}
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+# The mock payment provider: see the warning in values.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment-provider
+  namespace: {{ $ns }}
+  labels: { app: payment-provider }
+spec:
+  selector: { app: payment-provider }
+  ports:
+    - port: 8080
+---
+# Its payments outlive a restart, as PostgreSQL's do. Otherwise reconciliation
+# would report every earlier one as missing.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: payment-provider
+  namespace: {{ $ns }}
+  labels: { app: payment-provider }
+  annotations: { helm.sh/resource-policy: keep }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: {{ .Values.paymentProvider.storage }} }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-provider
+  namespace: {{ $ns }}
+  labels: { app: payment-provider }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: payment-provider }
+  template:
+    metadata:
+      labels: { app: payment-provider }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: payment-provider
+          image: {{ include "duebird-data.image" .Values.paymentProvider.image }}
+          env:
+            - { name: PUBLIC_URL, value: {{ required "paymentProvider.publicUrl is required" .Values.paymentProvider.publicUrl | quote }} }
+            - { name: WEBHOOK_URL, value: "http://duebird-web:8080/v1/webhooks/payments" }
+            - { name: DATA_FILE, value: /data/state.json }
+            {{- include "duebird-data.secretEnv" (list "CHECKOUT_KEY" "payment-checkout-key") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "SECRET_KEY" "payment-provider-key") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "WEBHOOK_SECRET" "payment-webhook-secret") | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.paymentProvider.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: payment-provider } }
+{{- end }}

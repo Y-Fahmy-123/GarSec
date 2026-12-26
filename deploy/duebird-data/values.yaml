@@ -30,7 +30,7 @@ keycloak:
     limits:   { cpu: "1", memory: 1Gi }
 
 # Rate-limit counters (ADR-004). They're kept in memory only, so a restart
-# resets them. The jobs instance will be a separate one.
+# resets them. Jobs have their own instance, below.
 redis:
   image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe  # 7.4.12-alpine
   # Below the memory limit. When it's full, Redis refuses new counters and the
@@ -39,6 +39,29 @@ redis:
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits:   { cpu: 100m, memory: 64Mi }
+
+# Jobs (ADR-004). In memory only: every job names a row in PostgreSQL, so what is
+# lost in a restart is found again by the worker's sweep or the next schedule.
+redisJobs:
+  maxMemory: 40mb
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { cpu: 100m, memory: 64Mi }
+
+# The mock payment provider (ADR-001), like Mailpit a stand-in that exists because
+# no real money or mail leaves this machine. WHOEVER OPENS ITS PAGE CAN "PAY" AN
+# INVOICE. Turn it off, and set payments.isMock to false in the duebird chart, before
+# anyone relies on a payment.
+paymentProvider:
+  enabled: true
+  # Built from app/thirdparty/payment-provider and set by the pipeline: name@sha256:...
+  image: ""
+  # Its address in a payer's browser; payments.checkoutUrl in the duebird chart.
+  publicUrl: ""
+  storage: 64Mi
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { cpu: 100m, memory: 96Mi }
 
 mailpit:
   image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721  # v1.35.1

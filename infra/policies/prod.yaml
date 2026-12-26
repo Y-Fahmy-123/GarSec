@@ -42,7 +42,8 @@ spec:
         - podSelector: {}
 ---
 # Keycloak talks to Google, GitHub and organizations' identity providers; the API
-# reads those providers' metadata. HTTPS to public addresses only, so a provider's
+# reads those providers' metadata. The API and worker-money call the payment
+# provider, once it's a real one; worker-general and the scheduler get no way out. HTTPS to public addresses only, so a provider's
 # address can't be used to reach anything internal (T-IDN-21). This also covers
 # Keycloak, which doesn't use the API's safe client.
 apiVersion: networking.k8s.io/v1
@@ -53,7 +54,7 @@ metadata:
 spec:
   podSelector:
     matchExpressions:
-      - { key: app, operator: In, values: [keycloak, duebird-web] }
+      - { key: app, operator: In, values: [keycloak, duebird-web, worker-money] }
   policyTypes: [Egress]
   egress:
     - to:
