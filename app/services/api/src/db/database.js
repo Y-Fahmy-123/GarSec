@@ -2,8 +2,8 @@
 // gets repositories bound to one organization, never a connection or raw query.
 import { createRepositories } from "./repositories.js";
 
-export function createDatabase(pool) {
-  async function withConnection(work) {
+export function createConnections(pool) {
+  return async function withConnection(work) {
     const client = await pool.connect();
     let result;
     try {
@@ -17,7 +17,11 @@ export function createDatabase(pool) {
     // The work is already committed, so a failure here only costs a connection.
     await client.query("RESET app.current_org").then(() => client.release(), (error) => client.release(error));
     return result;
-  }
+  };
+}
+
+export function createDatabase(pool) {
+  const withConnection = createConnections(pool);
 
   async function withOrganization(context, work) {
     const organizationId = context?.organizationId;
@@ -67,6 +71,15 @@ export function createDatabase(pool) {
     // The organization that owns a provider in the duebird-sso realm, or null.
     resolveSsoOrganization: (publicId) => lookup("SELECT id FROM resolve_sso_organization($1) AS id", [publicId]),
     resolveInvite: (tokenHash) => lookup("SELECT id FROM resolve_invite($1) AS id", [tokenHash]),
+
+    resolvePayLink: (tokenHash) => lookup("SELECT id FROM resolve_pay_link($1) AS id", [tokenHash]),
+    resolveReportLink: (tokenHash) => lookup("SELECT id FROM resolve_report_link($1) AS id", [tokenHash]),
+
+    // When reconciliation last finished, for the watchdog (SC-PAY-3.2).
+    async lastReconciliation() {
+      const { rows } = await withConnection((client) => client.query("SELECT last_reconciliation() AS at"));
+      return rows[0].at;
+    },
 
     async startSignup({ tokenHash, email, organizationName, referralCode = null, lifetimeSeconds }) {
       await withConnection((client) => client.query(

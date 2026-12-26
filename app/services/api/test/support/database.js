@@ -6,15 +6,24 @@ import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { createDatabase } from "../../src/db/database.js";
 import { migrate } from "../../src/db/migrate.js";
+import { createPaymentEvents } from "../../src/db/payment-events.js";
 
-function createTestPool(db) {
+function takeTurns() {
   let turn = Promise.resolve();
+  return async () => {
+    const previous = turn;
+    let done;
+    turn = new Promise((resolve) => { done = resolve; });
+    await previous;
+    return done;
+  };
+}
+
+function createTestPool(db, role, nextTurn) {
   return {
     async connect() {
-      const previous = turn;
-      let done;
-      turn = new Promise((resolve) => { done = resolve; });
-      await previous;
+      const done = await nextTurn();
+      await db.exec(`SET ROLE ${role}`);
       return {
         query: async (text, values) => (values ? db.query(text, values) : (await db.exec(text)).at(-1)),
         release: () => done(),
@@ -26,31 +35,35 @@ function createTestPool(db) {
 // The deployed role definitions themselves, with psql's variables filled in, so
 // a change to them is tested here too.
 async function rolesSql() {
-  const sql = await readFile(new URL("../../../../../deploy/duebird-data/files/10-duebird-roles.sql", import.meta.url), "utf8");
-  return sql.replace(/^\\getenv.*$/gm, "").replaceAll(/:'\w+'/g, "'test'").replaceAll(":DBNAME", "postgres");
+  const files = ["10-duebird-roles.sql", "11-duebird-service-roles.sql"].map((name) =>
+    readFile(new URL(`../../../../../deploy/duebird-data/files/${name}`, import.meta.url), "utf8"));
+  return (await Promise.all(files)).join("\n").replace(/^\\getenv.*$/gm, "").replaceAll(/:'\w+'/g, "'test'").replaceAll(":DBNAME", "postgres");
 }
 
 export async function startDatabase() {
   const db = await PGlite.create();
   await db.exec(await rolesSql());
-  const pool = createTestPool(db);
+  const nextTurn = takeTurns();
+  const poolFor = (role) => createTestPool(db, role, nextTurn);
 
-  await db.exec("SET ROLE duebird_migrator");
-  const client = await pool.connect();
+  const client = await poolFor("duebird_migrator").connect();
   await migrate(client);
   client.release();
-  await db.exec("SET ROLE duebird_api");
+  const pool = poolFor("duebird_api");
 
   return {
     database: createDatabase(pool),
+    paymentEvents: createPaymentEvents(poolFor("duebird_payments")),
     pool,
+    poolFor,
     // Looks at the stored rows as a superuser, past row-level security.
     async inspect(text, values) {
-      await db.exec("RESET ROLE");
+      const done = await nextTurn();
       try {
+        await db.exec("RESET ROLE");
         return (await db.query(text, values)).rows;
       } finally {
-        await db.exec("SET ROLE duebird_api");
+        done();
       }
     },
     close: () => db.close(),
