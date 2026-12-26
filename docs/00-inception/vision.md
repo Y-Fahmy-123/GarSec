@@ -75,7 +75,7 @@ Later versions (1.1, 1.2, …) are planned after launch, when the product is enh
 
 ## Constraints
 
-- **Team:** one tech lead and AppSec engineer; development by Claude Code under review.
+- **Team:** one tech lead and AppSec engineer; development by the engineering team under review.
 - **Platform:** everything runs on a self-hosted "company-in-a-box" (Gitea, CI runners, registries, a local Kubernetes cluster) on a 16 GB laptop.
 - **Stack:** Express API, Python worker, React web app, PostgreSQL, Redis, an S3-compatible file store, Keycloak.
 - **Timeline:** about 39 weeks from inception to a maintained, hardened 1.0.
