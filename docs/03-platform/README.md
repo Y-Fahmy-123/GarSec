@@ -9,8 +9,8 @@ Before the first feature, the team needs somewhere to commit, build and deploy. 
 | 1 | [Platform design](platform-design.md) drafted; open choices settled by testing ([ADR-010](../adr/ADR-010-kubernetes.md), [ADR-011](../adr/ADR-011-file-store.md)) | Platform engineer | Draft ready |
 | 2 | [Pipeline threat model](../../security/threat-model/pipeline/README.md): diagram, every credential and who needs it, STRIDE, the OWASP CI/CD Top 10, and [attack tree AT-7](../../security/threat-model/attack-trees.md#at-7--run-attacker-code-in-production) | AppSec | Done |
 | 3 | [Meeting](../meetings/2026-12-25-p3-risk-negotiation.md): what goes in now, what's accepted as a risk, what waits. [Design 1.0](platform-design.md) | AppSec and platform engineer | Done |
-| 4 | Build the platform: Gitea, runner, registries, cluster | Developers (Claude Code) | Next |
-| 5 | Code skeleton, and a pipeline that takes a hello-world service to staging | Developers (Claude Code) | |
+| 4 | Build the platform: [services](../../platform/README.md), [runners](../../platform/README.md), [cluster](../../infra/README.md), [Helm chart](../../deploy/README.md) | Developers (Claude Code) | Done |
+| 5 | Code skeleton, and a pipeline that takes a hello-world service to staging | Developers (Claude Code) | Next |
 | 6 | Day-one controls: branch protection, required review, secret scanning, code and dependency scanning that only warns | AppSec and platform engineer | |
 | 7 | Prove the controls work, review RA-001, close the phase | AppSec | |
 
