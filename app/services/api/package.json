@@ -1,0 +1,16 @@
+{
+  "name": "@duebird/api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Duebird API service",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test",
+    "lint": "echo 'lint: add eslint in S1' "
+  },
+  "dependencies": {
+    "express": "4.21.2"
+  }
+}

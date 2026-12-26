@@ -1,0 +1,40 @@
+# Production deploy — manual, main only (T-CICD-01).
+#
+# There is no branch a single person can push to put code in production. A
+# production release is a deliberate, manually-triggered run of this workflow
+# against a digest that was already built, tested and deployed to staging from
+# main. Approval for the release is the expedited pull-request review on main.
+name: deploy-prod
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: "Image digest to release (sha256:...), already live in staging"
+        required: true
+
+jobs:
+  deploy:
+    # Belt and braces: refuse to run from anywhere but main.
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: deploy
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: refuse a tag, demand a digest (T-CICD-13)
+        run: |
+          case "${{ inputs.digest }}" in
+            sha256:*) echo "digest ok" ;;
+            *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
+          esac
+      - name: deploy to production by digest
+        env:
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_PROD }}
+          REGISTRY: ${{ vars.REGISTRY }}
+        run: |
+          echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
+          helm upgrade --install duebird-api deploy/duebird \
+            -f deploy/duebird/values-prod.yaml \
+            --set image.repository="$REGISTRY/duebird/api" \
+            --set image.digest="${{ inputs.digest }}" \
+            --set-string environment=prod \
+            --wait --timeout 3m
+          rm -f /tmp/kubeconfig
