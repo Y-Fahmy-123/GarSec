@@ -1,0 +1,130 @@
+# Duebird platform — the CI runners.
+#
+# The threat model's two worst findings (T-CICD-06, T-CICD-20, both Critical)
+# came from ONE runner that took every job, held every secret, and mounted the
+# host's Docker socket. The fix, agreed at the P3 negotiation, is a split:
+#
+#   build runner   runs pull-request and build/test jobs (untrusted code).
+#                  Holds NO deploy keys. Registered org-wide.
+#   deploy runner  runs deploy jobs only, from protected branches.
+#                  Holds the kubeconfigs. Registered to the `infra` repo only,
+#                  so a pull request in `app` can't make it run anything.
+#
+# Neither runner mounts the host Docker socket (T-CICD-07). Each gets its OWN
+# Docker daemon as a sidecar, isolated from the host: a job that escapes gets
+# root in the sidecar, not on the machine. The sidecar daemon is privileged
+# (it has to be, to run), which is the residual cost of this approach.
+# To reduce it, set DIND_IMAGE=docker:27-dind-rootless in .env — a rootless
+# daemon. Default is the standard daemon, which is what this build was tested
+# against; the rootless variant is a hardening upgrade to validate on your
+# machine.
+#
+# Run it alongside the forge:
+#   docker compose -f compose.yaml -f compose.runners.yaml \
+#     --profile forge --profile runners up -d
+#
+# Registration tokens come from the forge and go in .env (see .env.example).
+# They are NOT secrets you keep: a token registers one runner once.
+
+name: duebird-platform
+
+services:
+  # --- Build runner: untrusted code, no deploy keys -------------------------
+  runner-build:
+    image: gitea/runner@sha256:cb9bf40fc1909f1443920a6970ebfa084a1285f2df0cbef884018a373ef0bbf0  # v6.2.1 (fixes CVE-2026-73802)
+    profiles: [runners]
+    depends_on:
+      dind-build:
+        condition: service_healthy
+    environment:
+      GITEA_INSTANCE_URL: "http://forge:3000"
+      GITEA_RUNNER_REGISTRATION_TOKEN: "${BUILD_RUNNER_TOKEN:?get a build-runner token from the forge, Site admin / Actions / Runners / Create}"
+      GITEA_RUNNER_NAME: runner-build
+      # Only these labels. A job must ask for `build`; it can't reach the deploy runner.
+      GITEA_RUNNER_LABELS: "build:docker://git.duebird.local/library/ci-build:1"
+      # Talk to our OWN daemon, never the host socket.
+      DOCKER_HOST: "tcp://dind-build:2376"
+      DOCKER_CERT_PATH: /certs/client
+      DOCKER_TLS_VERIFY: "1"
+    volumes:
+      - runner-build-data:/data
+      - dind-build-certs-client:/certs/client:ro
+    networks: [platform]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  dind-build:
+    hostname: dind-build   # the TLS cert dind generates must match the name the runner dials
+    image: ${DIND_IMAGE:-docker:27-dind}
+    profiles: [runners]
+    privileged: true   # required to run an isolated daemon; it is NOT the host daemon
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - dind-build-certs-ca:/certs/ca
+      - dind-build-certs-client:/certs/client
+      - dind-build-data:/var/lib/docker
+    networks: [platform]
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 2g
+    restart: unless-stopped
+
+  # --- Deploy runner: deploy jobs only, holds the cluster keys --------------
+  runner-deploy:
+    image: gitea/runner@sha256:cb9bf40fc1909f1443920a6970ebfa084a1285f2df0cbef884018a373ef0bbf0  # v6.2.1
+    profiles: [runners]
+    depends_on:
+      dind-deploy:
+        condition: service_healthy
+    environment:
+      GITEA_INSTANCE_URL: "http://forge:3000"
+      # A REPO token for `infra` only (Repo -> Settings -> Actions -> Runners),
+      # not an org token. This runner can't be targeted from the `app` repo.
+      GITEA_RUNNER_REGISTRATION_TOKEN: "${DEPLOY_RUNNER_TOKEN:?get a REPO token from infra, Settings / Actions / Runners}"
+      GITEA_RUNNER_NAME: runner-deploy
+      GITEA_RUNNER_LABELS: "deploy:docker://git.duebird.local/library/ci-deploy:1"
+      DOCKER_HOST: "tcp://dind-deploy:2376"
+      DOCKER_CERT_PATH: /certs/client
+      DOCKER_TLS_VERIFY: "1"
+      # The kubeconfigs are added here in step 4c, as files mounted read-only.
+      # They live on THIS runner and nowhere the build runner can read.
+    volumes:
+      - runner-deploy-data:/data
+      - dind-deploy-certs-client:/certs/client:ro
+    networks: [platform]
+    mem_limit: 512m
+    restart: unless-stopped
+
+  dind-deploy:
+    hostname: dind-deploy
+    image: ${DIND_IMAGE:-docker:27-dind}
+    profiles: [runners]
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - dind-deploy-certs-ca:/certs/ca
+      - dind-deploy-certs-client:/certs/client
+      - dind-deploy-data:/var/lib/docker
+    networks: [platform]
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+    restart: unless-stopped
+
+volumes:
+  runner-build-data:
+  runner-deploy-data:
+  dind-build-data:
+  dind-build-certs-ca:
+  dind-build-certs-client:
+  dind-deploy-data:
+  dind-deploy-certs-ca:
+  dind-deploy-certs-client:

@@ -51,7 +51,7 @@ The one change you can see in the diagram: **one runner became two.** Build-and-
 |---|---|---|
 | **Gitea** | Code, reviews, secrets for CI, and the registry for our own npm, Python and container packages | 28.5.0 |
 | **Gitea Runner** | Runs workflow jobs in containers | 6.2.1 (pinned; fixes CVE-2026-73802, the `container.options` host escape) |
-| **Buildah** | Builds images rootless, inside a job, with no host Docker socket | latest at build time |
+| **Per-runner Docker-in-Docker** | Each runner gets its own Docker daemon as a sidecar, isolated from the host — so no job ever touches the host socket. Rootless where the machine supports it | docker 27-dind |
 | **Verdaccio, pypiserver** | Stand in for the public registries, so nobody publishes test packages to the real ones | 7.2.0, 2.4.3 |
 | **kind** | A one-node Kubernetes cluster holding staging and production | Kubernetes 1.34 |
 | **Mailpit** | Catches all outgoing email | latest at build time |
@@ -82,7 +82,7 @@ Two service accounts exist. `ci-bot` publishes packages and writes build statuse
 
 - **Privileged jobs run a `make` target from `main`,** never the version in the pull request's own branch, so a pull request can't rewrite what CI runs while holding a token (T-CICD-08).
 - **A fork or untrusted pull request runs no job until a maintainer approves it** (T-CICD-09).
-- **Images are built rootless with Buildah.** No job mounts the host Docker socket (T-CICD-07).
+- **Each runner builds against its own sidecar Docker daemon, never the host socket** (T-CICD-07). The sidecar is isolated from the machine; a job that escapes it lands in the sidecar, not on the host. Rootless is a one-line hardening upgrade.
 - **The cluster deploys by image digest,** the exact one the pipeline built and recorded — not a moving `staging` or `release` tag (T-CICD-13, T-CICD-19). Signing the image is the stronger fix and waits — **[RA-007](../../security/risk-register.md)**.
 - **Dependencies:** npm installs go through Verdaccio. Python installs use our registry, and our own package names can't be shadowed by a higher version on the public index (T-CICD-11).
 - **Build jobs have limited network egress** — only the package proxies and the registry, so a poisoned build can't send a secret out (T-CICD-15).
@@ -154,7 +154,7 @@ With **one** copy of Duebird, that's about 4.5 GB during a build. With staging a
 | T-CICD-04 bots are admins | Mitigate: least role per account | This design |
 | T-CICD-05 tokens never expire | Mitigate: expiry and leaver review | This design |
 | T-CICD-06 every job reads every secret | Mitigate: build/deploy runner split | This design |
-| T-CICD-07 socket + keys on one runner | Mitigate: rootless Buildah, no socket | This design |
+| T-CICD-07 socket + keys on one runner | Mitigate: isolated per-runner daemon, no host socket | This design |
 | T-CICD-08 `make` from the pull request | Mitigate: privileged targets from `main` | This design |
 | T-CICD-09 fork PR runs unprompted | Mitigate: approval before any job | This design |
 | T-CICD-10 old runner escape | Handled by pinning runner 6.2.1 | Components |
