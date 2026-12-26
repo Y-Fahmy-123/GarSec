@@ -856,6 +856,7 @@ paths:
       - $ref: '#/components/parameters/q'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -874,6 +875,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -897,6 +900,7 @@ paths:
               $ref: '#/components/schemas/CustomerWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '201':
@@ -913,6 +917,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -932,6 +938,7 @@ paths:
       - $ref: '#/components/parameters/customerId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -948,6 +955,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -972,6 +981,7 @@ paths:
               $ref: '#/components/schemas/CustomerWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -988,6 +998,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1006,6 +1018,7 @@ paths:
       - $ref: '#/components/parameters/customerId'
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Deleted; issued invoices keep only the name and tax ID required for records
@@ -1017,6 +1030,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -1038,6 +1053,7 @@ paths:
       - $ref: '#/components/parameters/expand'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1056,6 +1072,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1079,6 +1097,7 @@ paths:
               $ref: '#/components/schemas/InvoiceWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '201':
@@ -1095,6 +1114,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1115,6 +1136,7 @@ paths:
       - $ref: '#/components/parameters/expand'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1131,6 +1153,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1155,6 +1179,7 @@ paths:
               $ref: '#/components/schemas/InvoiceWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1173,6 +1198,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1227,6 +1254,7 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1245,6 +1273,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1271,6 +1301,7 @@ paths:
               $ref: '#/components/schemas/BulkRequest'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1287,6 +1318,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -2632,6 +2665,7 @@ components:
       schema:
         type: string
         maxLength: 200
+      description: The `id` of the last item on the page before. Refused with 400 if that item no longer exists.
     limit:
       name: limit
       in: query

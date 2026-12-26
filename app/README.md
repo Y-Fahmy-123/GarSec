@@ -5,7 +5,7 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings.
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding).
 - `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
 - `compose.yaml` — the API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local use and `make e2e`.
 - `Makefile` — `make install|test|image SERVICE=api`, `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
@@ -25,6 +25,8 @@ Every feature uses these. `make test` fails if code goes around them.
 | Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv` |
 | Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. `standard` counts the person. `sensitive` counts the organization: `limitOrganization`, after `authorize` |
 | Validate a body | `validateBody` in `src/contract.js` | The schema must match `api/openapi.yaml` |
+| Validate a query | `validateQuery` in `src/contract.js`, then `req.filters` | Same. Parameters the contract doesn't name are refused |
+| Add up money | `calculateTotals` in `src/invoices/totals.js` | Whole minor units, never a float |
 
 ## Try it
 

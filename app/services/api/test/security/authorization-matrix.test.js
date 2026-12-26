@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { decide, policy } from "../../src/auth/policy.js";
 import { seconds } from "../support/keycloak.js";
-import { samlSettings, startWorld } from "../support/world.js";
+import { invoiceFields, samlSettings, startWorld } from "../support/world.js";
 
 const root = new URL("../../../../../", import.meta.url);
 const contract = parse(await readFile(new URL("api/openapi.yaml", root), "utf8"));
@@ -94,17 +94,31 @@ const requests = {
   putSso: () => ({ body: samlSettings() }),
   addSsoDomain: async (org, i) => ({ body: { domain: `d${i}.test` } }),
   verifySsoDomain: async (org) => ({ domainId: domains[org === a ? "a" : "b"].id }),
+  listCustomers: () => ({}),
+  createCustomer: () => ({ body: { name: "New customer" } }),
+  getCustomer: async (org) => ({ customerId: (await world.addCustomer(org)).id }),
+  updateCustomer: async (org, i) => ({ customerId: (await world.addCustomer(org)).id, body: { name: `Renamed ${i}` } }),
+  deleteCustomer: async (org) => ({ customerId: (await world.addCustomer(org)).id }),
+  listInvoices: () => ({}),
+  createInvoice: async (org) => ({ body: invoiceFields((await world.addCustomer(org)).id) }),
+  getInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org)).id }),
+  updateInvoice: async (org) => {
+    const { id, customerId } = await world.addInvoice(org);
+    return { invoiceId: id, body: { ...invoiceFields(customerId), notes: "Changed" } };
+  },
+  voidInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org)).id }),
+  bulkInvoices: async (org) => ({ body: { action: "void", invoiceIds: [(await world.addInvoice(org)).id] } }),
 };
 const servedPaths = () => world.app._router.stack.filter((layer) => layer.route).flatMap(({ route }) =>
   Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path.replace(/:(\w+)/g, "{$1}")}`));
 const served = () => matrix.filter((row) => servedPaths().includes(`${row.method} ${row.path}`));
 
-const send = (row, { memberId, domainId, body }, token, orgId = a.id) => world.call(row.method,
-  row.path.replace("{orgId}", orgId).replace("{memberId}", memberId).replace("{domainId}", domainId), { token, body });
+const send = (row, { body, ...ids }, token, orgId = a.id) => world.call(row.method,
+  row.path.replace(/{(\w+)}/g, (_all, name) => ({ orgId, ...ids })[name]), { token, body });
 
 // Everything a refused request might have changed.
 const snapshot = async () => JSON.stringify(await Promise.all(
-  ["organizations", "memberships", "invites", "sso_configs", "sso_domains"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
+  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
 
 function assertCell(res, expected, label) {
   if (expected === "allow") return assert.ok(res.status >= 200 && res.status < 300, `${label}: ${res.status} ${res.text}`);
@@ -112,6 +126,10 @@ function assertCell(res, expected, label) {
   assert.equal(res.status, Number(status), `${label}: ${res.text}`);
   if (code) assert.equal(res.json.code, code, label);
 }
+
+// The API doesn't issue API tokens yet (E12), so until then it refuses them all.
+// This fails as soon as one is accepted, and then the matrix's own cells apply.
+const expectedFor = (row, persona) => (persona.startsWith("token_") ? "401" : row[persona]);
 
 test("every served operation answers every caller as the matrix says", async () => {
   assert.deepEqual(served().map((row) => row.operation).sort(), Object.keys(requests).sort());
@@ -121,13 +139,14 @@ test("every served operation answers every caller as the matrix says", async () 
       const request = await requests[row.operation](a, cells);
       const before = await snapshot();
       const res = await send(row, request, tokens[persona]);
-      assertCell(res, row[persona], `${row.operation} as ${persona}`);
+      const expected = expectedFor(row, persona);
+      assertCell(res, expected, `${row.operation} as ${persona}`);
       // Rule 3 of the test plan: after a refusal, nothing may have changed.
-      if (row[persona] !== "allow") assert.equal(await snapshot(), before, `${row.operation} as ${persona} changed something`);
+      if (expected !== "allow") assert.equal(await snapshot(), before, `${row.operation} as ${persona} changed something`);
       cells += 1;
     }
   }
-  assert.equal(cells, 9 * 12);
+  assert.equal(cells, 20 * 12);
 });
 
 test("another organization's ID in the caller's own path is a 404", async () => {
@@ -144,12 +163,23 @@ test("another organization's ID in the caller's own path is a 404", async () => 
 
 test("another organization's ID in the body is refused", async () => {
   const rows = served().filter(({ foreign_id_in_body: cell }) => cell !== "n/a");
-  assert.deepEqual(rows.map((row) => `${row.operation} ${row.foreign_id_in_body}`), ["updateMember refused: keepApiKeyIds"]);
+  const own = await world.addInvoice(a);
+  const foreign = await world.addInvoice(b);
+  const cases = {
+    "updateMember refused: keepApiKeyIds": [400, { memberId: a.members.accountant.id, body: { role: "viewer", keepApiKeyIds: [b.members.viewer.id] } }],
+    "createInvoice refused: customerId": [400, { body: invoiceFields(foreign.customerId) }],
+    "updateInvoice refused: customerId": [400, { invoiceId: own.id, body: invoiceFields(foreign.customerId) }],
+    "bulkInvoices not_found for each: invoiceIds": [200, { body: { action: "void", invoiceIds: [foreign.id] } }],
+  };
+  assert.deepEqual(rows.map((row) => `${row.operation} ${row.foreign_id_in_body}`).sort(), Object.keys(cases).sort());
   const before = await snapshot();
-  const res = await send(rows[0], { memberId: a.members.accountant.id, body: { role: "viewer", keepApiKeyIds: [b.members.viewer.id] } },
-    await world.signIn(a.owner, { mfaAge: 60 }));
-  assert.equal(res.status, 400);
-  assert.equal(await snapshot(), before);
+  for (const row of rows) {
+    const [status, request] = cases[`${row.operation} ${row.foreign_id_in_body}`];
+    const res = await send(row, request, await world.signIn(a.owner, { mfaAge: 60 }));
+    assert.equal(res.status, status, row.operation);
+    if (status === 200) assert.deepEqual(res.json, { results: [{ invoiceId: foreign.id, outcome: "not_found" }] });
+    assert.equal(await snapshot(), before, row.operation);
+  }
 });
 
 test("an organization that doesn't exist looks like one the caller isn't in", async () => {
@@ -167,6 +197,9 @@ test("refusals are logged with the person and the operation (SC-ORG-3.1)", async
   assert.equal(entry.userId, a.members.viewer.user.id);
 });
 
+test("token_right_scope, token_wrong_scope and token_other_org", { todo: "needs API tokens (E12); until then they get 401" }, () => {
+  assert.fail("not built");
+});
 test("staff_impersonating_owner", { todo: "needs the staff realm and back office (ADR-008); until then staff get 401" }, () => {
   assert.fail("not built");
 });

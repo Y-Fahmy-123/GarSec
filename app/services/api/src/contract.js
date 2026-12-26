@@ -79,16 +79,98 @@ export const schemas = {
       enforced: { type: "boolean" },
     },
   },
+  CustomerWrite: {
+    type: "object",
+    required: ["name"],
+    additionalProperties: false,
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 200 },
+      email: { type: "string", format: "email", maxLength: 254 },
+      phone: { type: "string", pattern: "^\\+[1-9][0-9]{6,14}$" },
+      address: { type: "string", maxLength: 500 },
+      taxId: { type: "string", maxLength: 40 },
+    },
+  },
+  InvoiceWrite: {
+    type: "object",
+    required: ["customerId", "lineItems", "dueDate"],
+    additionalProperties: false,
+    description: "Writable fields only. Status, totals, tax and payment fields are server-set.",
+    properties: {
+      customerId: { type: "string", format: "uuid" },
+      dueDate: { type: "string", format: "date" },
+      notes: { type: "string", maxLength: 2000 },
+      lineItems: { type: "array", minItems: 1, maxItems: 200, items: { $ref: "#/components/schemas/LineItem" } },
+    },
+  },
+  LineItem: {
+    type: "object",
+    required: ["description", "quantity", "unitAmount"],
+    additionalProperties: false,
+    properties: {
+      description: { type: "string", minLength: 1, maxLength: 300 },
+      quantity: { type: "integer", minimum: 1, maximum: 1000000 },
+      unitAmount: {
+        type: "integer", minimum: 0, maximum: 100000000000, description: "Amount in minor units (cents). Never a float.",
+      },
+    },
+  },
+  BulkRequest: {
+    type: "object",
+    required: ["action", "invoiceIds"],
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", enum: ["send", "void", "remind"] },
+      invoiceIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", format: "uuid" } },
+    },
+  },
+};
+
+// Query parameters, by their name under components.parameters.
+export const parameters = {
+  cursor: { name: "cursor", schema: { type: "string", maxLength: 200 } },
+  limit: { name: "limit", schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } },
+  q: { name: "q", schema: { type: "string", maxLength: 100 } },
+  invoiceStatus: { name: "status", schema: { type: "string", enum: ["draft", "sent", "partially_paid", "paid", "void"] } },
+  invoiceSort: {
+    name: "sort", schema: { type: "string", enum: ["dueDate", "-dueDate", "total", "-total", "createdAt", "-createdAt"] },
+  },
+  expand: { name: "expand", schema: { type: "array", maxItems: 2, items: { type: "string", enum: ["customer", "createdBy"] } } },
 };
 
 const ajv = new Ajv({ strict: true });
-addFormats(ajv, ["email", "hostname", "uri", "uuid"]);
+addFormats(ajv, ["date", "email", "hostname", "uri", "uuid"]);
 ajv.addVocabulary(["components"]);
 ajv.addSchema({ $id: "contract", components: { schemas } });
 
+// PostgreSQL can't store this character, so no text may contain it.
+const hasNul = (value) => (typeof value === "string" ? value.includes("\0")
+  : value !== null && typeof value === "object" && Object.values(value).some(hasNul));
+
 export function validateBody(schemaName) {
   const validate = ajv.compile({ $ref: `contract#/components/schemas/${schemaName}` });
-  return (req, _res, next) => next(validate(req.body) ? undefined : badRequest());
+  return (req, _res, next) => next(validate(req.body) && !hasNul(req.body) ? undefined : badRequest());
+}
+
+// Leaves the checked values in `req.filters`. As in a body, anything the
+// contract doesn't name is refused.
+export function validateQuery(...names) {
+  const accepted = names.map((name) => parameters[name]);
+  const validate = ajv.compile({
+    type: "object", additionalProperties: false, properties: Object.fromEntries(accepted.map(({ name, schema }) => [name, schema])),
+  });
+  const parse = { integer: (text) => (/^\d{1,9}$/.test(text) ? Number(text) : text), array: (text) => text.split(",") };
+  return (req, _res, next) => {
+    const filters = { ...req.query };
+    for (const { name, schema } of accepted) {
+      if (typeof filters[name] === "string") filters[name] = parse[schema.type]?.(filters[name]) ?? filters[name];
+      else if (filters[name] === undefined && "default" in schema) filters[name] = schema.default;
+    }
+    // A cursor is the ID of the last item on the page before.
+    if (!validate(filters) || hasNul(filters) || (filters.cursor !== undefined && !isUuid(filters.cursor))) return next(badRequest());
+    req.filters = filters;
+    return next();
+  };
 }
 
 // Every ID in a path is a UUID. Anything else names nothing, so it's a 404, and

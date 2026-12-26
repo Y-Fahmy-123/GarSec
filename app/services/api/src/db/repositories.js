@@ -5,6 +5,27 @@
 const MEMBER = `m.public_id AS "publicId", m.user_id AS "userId", m.role, m.created_at AS "joinedAt",
   u.public_id AS "userPublicId", u.email, u.display_name AS "displayName", u.keycloak_subject AS "keycloakSubject"`;
 
+const CUSTOMER = `c.public_id AS "publicId", c.name, c.email, c.phone, c.address, c.tax_id AS "taxId",
+  c.credit_balance AS "creditBalance", c.created_at AS "createdAt"`;
+
+const INVOICE = `i.id, i.public_id AS "publicId", i.number, i.status, i.currency, i.subtotal, i.tax, i.total,
+  i.amount_paid AS "amountPaid", i.amount_credited AS "amountCredited", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
+  i.notes, i.created_at AS "createdAt", u.public_id AS "creatorPublicId", u.display_name AS "creatorDisplayName",
+  i.customer_name AS "retainedName", i.customer_tax_id AS "retainedTaxId",
+  c.public_id AS "customerPublicId", c.name AS "customerName", c.email AS "customerEmail", c.phone AS "customerPhone",
+  c.address AS "customerAddress", c.tax_id AS "customerTaxId", c.credit_balance AS "customerCreditBalance",
+  c.created_at AS "customerCreatedAt"`;
+
+// The only text a request's `sort` can turn into (SC-X.5, SC-INV-3.1).
+const INVOICE_SORTS = Object.freeze({
+  dueDate: { column: "due_date", order: "ASC", after: ">" },
+  "-dueDate": { column: "due_date", order: "DESC", after: "<" },
+  total: { column: "total", order: "ASC", after: ">" },
+  "-total": { column: "total", order: "DESC", after: "<" },
+  createdAt: { column: "created_at", order: "ASC", after: ">" },
+  "-createdAt": { column: "created_at", order: "DESC", after: "<" },
+});
+
 export function createRepositories(query, { organizationId }) {
   const first = async (text, values) => (await query(text, values)).rows[0] ?? null;
 
@@ -114,6 +135,118 @@ export function createRepositories(query, { organizationId }) {
           WHERE organization_id = $1 AND token_hash = $2 AND email = $3 AND accepted_at IS NULL AND expires_at > now()
           RETURNING role`,
         [organizationId, tokenHash, email]),
+    },
+    customers: {
+      // `cursor` is the ID of the last customer on the page before.
+      async list({ q = null, cursor = null, limit }) {
+        const { rows } = await query(
+          `SELECT ${CUSTOMER} FROM customers c
+            WHERE c.organization_id = $1
+              AND ($2::text IS NULL OR strpos(lower(concat_ws(chr(10), c.name, c.email, c.tax_id)), lower($2::text)) > 0)
+              AND ($3::uuid IS NULL OR c.id > (SELECT p.id FROM customers p WHERE p.organization_id = $1 AND p.public_id = $3::uuid))
+            ORDER BY c.id LIMIT $4`,
+          [organizationId, q, cursor, limit]);
+        return rows;
+      },
+      find: (customerId) => first(
+        `SELECT ${CUSTOMER} FROM customers c WHERE c.organization_id = $1 AND c.public_id = $2`, [organizationId, customerId]),
+      // For an invoice about to refer to it: it can't be deleted meanwhile.
+      hold: (customerId) => first(
+        "SELECT id FROM customers WHERE organization_id = $1 AND public_id = $2 FOR KEY SHARE", [organizationId, customerId]),
+      create: ({ name, email = null, phone = null, address = null, taxId = null }) => first(
+        `INSERT INTO customers AS c (organization_id, name, email, phone, address, tax_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${CUSTOMER}`,
+        [organizationId, name, email, phone, address, taxId]),
+      // Fields that aren't given stay as they are.
+      update: (customerId, { name, email = null, phone = null, address = null, taxId = null }) => first(
+        `UPDATE customers AS c SET name = $3, email = coalesce($4, c.email), phone = coalesce($5, c.phone),
+                address = coalesce($6, c.address), tax_id = coalesce($7, c.tax_id), updated_at = now()
+          WHERE c.organization_id = $1 AND c.public_id = $2 RETURNING ${CUSTOMER}`,
+        [organizationId, customerId, name, email, phone, address, taxId]),
+      // Issued invoices keep the name and tax ID, and nothing else survives
+      // (SC-CUS-1.2). The foreign key empties customer_id on every invoice.
+      async remove(customerId) {
+        const customer = await first(
+          "SELECT id FROM customers WHERE organization_id = $1 AND public_id = $2 FOR UPDATE", [organizationId, customerId]);
+        if (!customer) return false;
+        await query(
+          `UPDATE invoices i SET customer_name = c.name, customer_tax_id = c.tax_id, updated_at = now()
+             FROM customers c
+            WHERE i.organization_id = $1 AND c.organization_id = $1 AND c.id = $2 AND i.customer_id = c.id
+              AND i.issued_at IS NOT NULL AND i.customer_name IS NULL`,
+          [organizationId, customer.id]);
+        await query("DELETE FROM customers WHERE organization_id = $1 AND id = $2", [organizationId, customer.id]);
+        return true;
+      },
+    },
+    invoices: {
+      async list({ q = null, status = null, sort = "-createdAt", cursor = null, limit }) {
+        if (!Object.hasOwn(INVOICE_SORTS, sort)) throw new TypeError("unknown sort");
+        const { column, order, after } = INVOICE_SORTS[sort];
+        const { rows } = await query(
+          `SELECT ${INVOICE} FROM invoices i
+             LEFT JOIN customers c ON c.organization_id = $1 AND c.id = i.customer_id
+             LEFT JOIN users u ON u.id = i.created_by
+            WHERE i.organization_id = $1
+              AND ($2::text IS NULL OR strpos(lower(concat_ws(chr(10), i.number, c.name, i.customer_name)), lower($2::text)) > 0)
+              AND ($3::text IS NULL OR i.status = $3::text)
+              AND ($4::uuid IS NULL OR (i.${column}, i.id) ${after}
+                (SELECT p.${column}, p.id FROM invoices p WHERE p.organization_id = $1 AND p.public_id = $4::uuid))
+            ORDER BY i.${column} ${order}, i.id ${order} LIMIT $5`,
+          [organizationId, q, status, cursor, limit]);
+        return rows;
+      },
+      find: (invoiceId) => first(
+        `SELECT ${INVOICE} FROM invoices i
+           LEFT JOIN customers c ON c.organization_id = $1 AND c.id = i.customer_id
+           LEFT JOIN users u ON u.id = i.created_by
+          WHERE i.organization_id = $1 AND i.public_id = $2`,
+        [organizationId, invoiceId]),
+      async lineItems(id) {
+        const { rows } = await query(
+          `SELECT description, quantity, unit_amount AS "unitAmount" FROM invoice_line_items
+            WHERE organization_id = $1 AND invoice_id = $2 ORDER BY position`,
+          [organizationId, id]);
+        return rows;
+      },
+      // Locks it until the transaction ends. Adding a payment needs the same
+      // row, so none can appear between the void guard and the void.
+      lock: (invoiceId) => first(
+        "SELECT id, status FROM invoices WHERE organization_id = $1 AND public_id = $2 FOR UPDATE", [organizationId, invoiceId]),
+      async create({ customerId, dueDate, notes = null, subtotal, tax, total, createdBy }) {
+        const { last } = await first(
+          // nosemgrep: sql-without-organization -- this table's own ID is the organization
+          "UPDATE organizations SET last_invoice_number = last_invoice_number + 1 WHERE id = $1 RETURNING last_invoice_number AS last",
+          [organizationId]);
+        return first(
+          `INSERT INTO invoices (organization_id, number, customer_id, due_date, notes, subtotal, tax, total, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, public_id AS "publicId"`,
+          [organizationId, `INV-${String(last).padStart(6, "0")}`, customerId, dueDate, notes, subtotal, tax, total, createdBy]);
+      },
+      async updateDraft(id, { customerId, dueDate, notes = null, subtotal, tax, total }) {
+        await query(
+          `UPDATE invoices SET customer_id = $3, due_date = $4, notes = coalesce($5, notes),
+                  subtotal = $6, tax = $7, total = $8, updated_at = now()
+            WHERE organization_id = $1 AND id = $2 AND status = 'draft'`,
+          [organizationId, id, customerId, dueDate, notes, subtotal, tax, total]);
+      },
+      async replaceLineItems(id, lineItems) {
+        await query("DELETE FROM invoice_line_items WHERE organization_id = $1 AND invoice_id = $2", [organizationId, id]);
+        await query(
+          `INSERT INTO invoice_line_items (organization_id, invoice_id, position, description, quantity, unit_amount)
+           SELECT $1, $2, item.position, item.description, item.quantity, item.unit_amount
+             FROM unnest($3::text[], $4::bigint[], $5::bigint[]) WITH ORDINALITY AS item (description, quantity, unit_amount, position)`,
+          [organizationId, id, lineItems.map((item) => item.description), lineItems.map((item) => item.quantity),
+            lineItems.map((item) => item.unitAmount)]);
+      },
+      // Null if it isn't allowed: any payment, whatever its state, rules it out
+      // (SC-INV-5.1). Lock the invoice first.
+      void: (id) => first(
+        `UPDATE invoices i SET status = 'void', updated_at = now()
+          WHERE i.organization_id = $1 AND i.id = $2 AND i.status IN ('draft', 'sent')
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = $1 AND p.invoice_id = i.id)
+          RETURNING i.id`,
+        [organizationId, id]),
     },
     sso: {
       get: () => first(

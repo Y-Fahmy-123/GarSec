@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import { createCallerResolver } from "./auth/callers.js";
 import { createAuth } from "./auth/middleware.js";
-import { validateBody, validatePath } from "./contract.js";
+import { validateBody, validatePath, validateQuery } from "./contract.js";
+import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
 import { OutboundError } from "./http/safe-client.js";
+import { createInvoices } from "./invoices/invoices.js";
 import { describeError, log as defaultLog } from "./log.js";
 import { createMembers } from "./organizations/members.js";
 import { createSignup } from "./organizations/signup.js";
@@ -17,7 +19,7 @@ const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
   database, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
-  log = defaultLog, version = "dev", environment = "local",
+  decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
@@ -37,8 +39,10 @@ export function createApp({
   const sso = createSsoSettings({ database, keycloak, publicHttp, ssoIssuer, notifyOwners, log });
   const signup = createSignup({ database, keycloak, mailer, log });
   const members = createMembers({ database, keycloak, mailer, notifyOwners, log });
+  const customers = createCustomers({ database, log });
+  const invoices = createInvoices({ database, log, taxRate });
   const { identify, authenticate, authorize, authorizeGrant } = createAuth({
-    verifyToken, resolveCaller: createCallerResolver({ database, domains }), log,
+    verifyToken, resolveCaller: createCallerResolver({ database, domains }), log, decide,
   });
   const { limit, limitOrganization, limitToken, withinEmailLimit } = createRateLimiter({ store: rateLimitStore, log });
 
@@ -55,6 +59,7 @@ export function createApp({
   app.get("/", (_req, res) => res.json({ service: "duebird-api", version, environment }));
 
   const json = express.json({ limit: "16kb" });
+  const invoiceJson = express.json({ limit: "1mb" }); // 200 line items don't fit in less (SC-X.17)
   app.use("/v1", (_req, res, next) => {
     res.set("cache-control", "no-store");
     next();
@@ -115,6 +120,47 @@ export function createApp({
   }));
   app.post("/v1/orgs/:orgId/sso/domains/:domainId/verify", ...sensitive("verifySsoDomain"), handle(async (req, res) => {
     res.json(await domains.verify({ membership: req.membership, domainId: req.params.domainId, actor: actor(req) }, req.id));
+  }));
+
+  app.get("/v1/orgs/:orgId/customers", ...inOrganization("listCustomers"), validateQuery("cursor", "limit", "q"), handle(async (req, res) => {
+    res.json(await customers.list(req));
+  }));
+  app.post("/v1/orgs/:orgId/customers", ...inOrganization("createCustomer"), json, validateBody("CustomerWrite"), handle(async (req, res) => {
+    res.status(201).json(await customers.create({ membership: req.membership, fields: req.body, actor: actor(req) }, req.id));
+  }));
+  app.get("/v1/orgs/:orgId/customers/:customerId", ...inOrganization("getCustomer"), handle(async (req, res) => {
+    res.json(await customers.get({ membership: req.membership, customerId: req.params.customerId }));
+  }));
+  app.patch("/v1/orgs/:orgId/customers/:customerId", ...inOrganization("updateCustomer"), json, validateBody("CustomerWrite"),
+    handle(async (req, res) => {
+      res.json(await customers.update(
+        { membership: req.membership, customerId: req.params.customerId, fields: req.body, actor: actor(req) }, req.id));
+    }));
+  app.delete("/v1/orgs/:orgId/customers/:customerId", ...sensitive("deleteCustomer"), handle(async (req, res) => {
+    await customers.remove({ membership: req.membership, customerId: req.params.customerId, actor: actor(req) }, req.id);
+    res.status(204).end();
+  }));
+
+  app.get("/v1/orgs/:orgId/invoices", ...inOrganization("listInvoices"),
+    validateQuery("cursor", "limit", "q", "invoiceStatus", "invoiceSort", "expand"), handle(async (req, res) => {
+      res.json(await invoices.list(req));
+    }));
+  app.post("/v1/orgs/:orgId/invoices", ...inOrganization("createInvoice"), invoiceJson, validateBody("InvoiceWrite"), handle(async (req, res) => {
+    res.status(201).json(await invoices.create({ membership: req.membership, fields: req.body, creator: req.caller.user }, req.id));
+  }));
+  app.post("/v1/orgs/:orgId/invoices/bulk", ...sensitive("bulkInvoices"), json, validateBody("BulkRequest"), handle(async (req, res) => {
+    res.json(await invoices.bulk({ membership: req.membership, ...req.body, allows: req.allows, actor: actor(req) }, req.id));
+  }));
+  app.get("/v1/orgs/:orgId/invoices/:invoiceId", ...inOrganization("getInvoice"), validateQuery("expand"), handle(async (req, res) => {
+    res.json(await invoices.get({ membership: req.membership, invoiceId: req.params.invoiceId, expand: req.filters.expand }));
+  }));
+  app.patch("/v1/orgs/:orgId/invoices/:invoiceId", ...inOrganization("updateInvoice"), invoiceJson, validateBody("InvoiceWrite"),
+    handle(async (req, res) => {
+      res.json(await invoices.update(
+        { membership: req.membership, invoiceId: req.params.invoiceId, fields: req.body, actor: actor(req) }, req.id));
+    }));
+  app.post("/v1/orgs/:orgId/invoices/:invoiceId/void", ...sensitive("voidInvoice"), handle(async (req, res) => {
+    res.json(await invoices.void({ membership: req.membership, invoiceId: req.params.invoiceId, actor: actor(req) }, req.id));
   }));
 
   app.use((_req, _res, next) => next(notFound()));
