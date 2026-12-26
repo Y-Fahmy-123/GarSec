@@ -50,7 +50,6 @@ test("a Keycloak failure denies and creates nothing", async () => {
   const before = await count();
   world.keycloak.state.failWith = 500;
   try {
-    assertGeneric(await world.call("POST", "/v1/auth/login", { body: { email: nile.email, password: nile.password } }), 503);
     assertGeneric(await world.signUp({ ...nile, email: "other@nile.test" }), 503);
   } finally {
     world.keycloak.state.failWith = null;
@@ -59,13 +58,12 @@ test("a Keycloak failure denies and creates nothing", async () => {
 });
 
 test("broken JSON, oversized bodies and unknown paths", async () => {
-  for (const path of ["/v1/organizations", "/v1/auth/login"]) {
-    assertGeneric(await world.call("POST", path, { body: "{\"email\": " }), 400);
-    assertGeneric(await world.call("POST", path, { body: { email: "x".repeat(20_000) } }), 400);
-    assertGeneric(await world.call("POST", path), 400);
-  }
-  for (const path of ["/v1/nothing", "/V1/me", "/v1/ME", "/v1/me/", "/v1//me", "/v1%2fme"]) {
-    assertGeneric(await world.call("GET", path), 404);
+  const path = "/v1/organizations";
+  assertGeneric(await world.call("POST", path, { body: "{\"email\": " }), 400);
+  assertGeneric(await world.call("POST", path, { body: { email: "x".repeat(20_000) } }), 400);
+  assertGeneric(await world.call("POST", path), 400);
+  for (const unknown of ["/v1/nothing", "/V1/me", "/v1/ME", "/v1/me/", "/v1//me", "/v1%2fme"]) {
+    assertGeneric(await world.call("GET", unknown), 404);
   }
   assertGeneric(await world.call("GET", "/%"), 404);
 });

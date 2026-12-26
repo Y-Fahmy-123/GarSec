@@ -117,9 +117,9 @@ paths:
       operationId: createOrganization
       tags:
       - Organizations
-      description: 'S1 walking skeleton. Creates the owner''s account in the `duebird` realm, then the organization. Unlike
-        `signup`, it doesn''t verify the email first (SC-ORG-1.2), so it must be replaced by `signup` and `verifySignup` before
-        the API is reachable by the public.'
+      description: 'Creates the owner''s account in the `duebird` realm, then the organization, and has Keycloak email a verification
+        link that is valid for 24 hours. The account can''t sign in until the link is used. Limited to 5 an hour per IP on
+        top of its class. Unlike `signup`, it creates the organization before the email is verified (SC-ORG-1.2).'
       requestBody:
         required: true
         content:
@@ -129,43 +129,9 @@ paths:
       security: []
       responses:
         '202':
-          description: Accepted; the owner can sign in. Same response whether or not the email is already registered.
+          description: Accepted; the owner can sign in after verifying the email. Same response whether or not the email is already registered.
         '400':
           $ref: '#/components/responses/BadRequest'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '503':
-          $ref: '#/components/responses/Unavailable'
-      x-roles:
-      - anonymous
-      x-rate-limit-class: public-auth
-      x-security-impact: true
-  /v1/auth/login:
-    post:
-      summary: Sign in with a password
-      operationId: login
-      tags:
-      - Sign-in
-      description: 'S1 walking skeleton. Exchanges a password for an access token at Keycloak''s token endpoint. The web app
-        will use the authorization code flow instead (ADR-005). Every refusal gets the same 401.'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LoginRequest'
-      security: []
-      responses:
-        '200':
-          description: Signed in
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/LoginResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -2577,10 +2543,16 @@ components:
       bearerFormat: JWT
       description: Access token from /v1/oauth/token. RS256 only; aud=duebird-api; 15 minutes.
     userToken:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-      description: Access token from the `duebird` Keycloak realm. RS256 only; aud=duebird-api; 15 minutes at most.
+      type: oauth2
+      description: Access token from the `duebird` Keycloak realm, sent as a bearer token. People sign in at Keycloak through
+        the authorization code flow with PKCE; the API never receives a password at sign-in. RS256 only; aud=duebird-api;
+        verified email required; 15 minutes at most.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.duebird.test/realms/duebird/protocol/openid-connect/auth
+          tokenUrl: https://auth.duebird.test/realms/duebird/protocol/openid-connect/token
+          scopes:
+            openid: Sign in
     apiKey:
       type: http
       scheme: basic
@@ -2827,38 +2799,6 @@ components:
           minLength: 12
           maxLength: 128
           writeOnly: true
-    LoginRequest:
-      type: object
-      required:
-      - email
-      - password
-      additionalProperties: false
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 254
-        password:
-          type: string
-          minLength: 1
-          maxLength: 128
-          writeOnly: true
-    LoginResponse:
-      type: object
-      required:
-      - access_token
-      - token_type
-      - expires_in
-      properties:
-        access_token:
-          type: string
-        token_type:
-          type: string
-          enum:
-          - Bearer
-        expires_in:
-          type: integer
-          maximum: 900
     Organization:
       type: object
       properties:

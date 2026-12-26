@@ -14,7 +14,7 @@ lint:
 test:
 	cd $(SVC_DIR) && npm test
 
-# The slice against real PostgreSQL and Keycloak. Needs Docker and app/.env.
+# The slice against real PostgreSQL, Redis, Keycloak and mail. Needs Docker and app/.env.
 e2e:
 	docker compose up -d --build --wait api
 	cd $(SVC_DIR) && npm run test:e2e

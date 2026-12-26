@@ -41,6 +41,9 @@ export function createTokenVerifier({ url, realm, issuer, audience }, http) {
     }
     // Keycloak signs ID and refresh tokens too; only access tokens open the API.
     if (payload.typ !== "Bearer") throw new InvalidTokenError("wrong_token_type");
+    // Keycloak won't sign in an unverified account; this holds even if the
+    // realm's settings change.
+    if (payload.email_verified !== true) throw new InvalidTokenError("email_not_verified");
     return payload.sub;
   };
 }

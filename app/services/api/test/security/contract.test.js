@@ -24,6 +24,11 @@ test("every served route is in the contract, with roles and a rate-limit class",
   }
 });
 
+test("the API has no route that takes a sign-in password (ADR-005)", () => {
+  assert.equal(contract.paths["/v1/auth/login"], undefined);
+  assert.deepEqual(Object.keys(schemas).filter((name) => "password" in schemas[name].properties), ["OrganizationCreate"]);
+});
+
 test("request schemas match the contract", () => {
   for (const [name, schema] of Object.entries(schemas)) assert.deepEqual(schema, contract.components.schemas[name], name);
 });
@@ -49,6 +54,7 @@ test("raw SQL, raw HTTP and role checks stay in their own folders", async () => 
   const rules = [
     [/from "pg"|\.query\(/, /^db\//],
     [/\bfetch\(|from "(?:undici|axios|(?:node:)?https?)"/, /^http\//],
+    [/from "@redis\//, /^ratelimit\//],
     [/role\s*[!=]==?/, /^auth\/middleware\.js$/],
   ];
   const files = (await readdir(src, { recursive: true })).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js"));

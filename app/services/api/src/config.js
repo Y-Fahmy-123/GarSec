@@ -10,11 +10,11 @@ function reader(env) {
   };
 }
 
-// The URL names host, database and role; the password arrives separately so it
+// The URL names the host and the user; the password arrives separately so it
 // can come straight from the secret without being spliced into a URL by hand.
-function databaseUrl(url, password) {
+function withPassword(url, password) {
   const parsed = new URL(url);
-  if (parsed.password) throw new Error("put the database password in its own variable, not in the URL");
+  if (parsed.password) throw new Error("put the password in its own variable, not in the URL");
   parsed.password = encodeURIComponent(password);
   return parsed.toString();
 }
@@ -25,15 +25,17 @@ export function loadConfig(env = process.env) {
   const realm = required("KEYCLOAK_REALM");
   return {
     port: Number(env.PORT || 8080),
-    databaseUrl: databaseUrl(required("DATABASE_URL"), required("DATABASE_PASSWORD")),
+    databaseUrl: withPassword(required("DATABASE_URL"), required("DATABASE_PASSWORD")),
+    redisUrl: withPassword(required("REDIS_URL"), required("REDIS_PASSWORD")),
+    // Addresses or subnets of the edge proxy, comma-separated. Only these may
+    // name the client in X-Forwarded-For; when empty, the header is ignored.
+    trustedProxies: (env.TRUSTED_PROXIES || "").split(",").map((entry) => entry.trim()).filter(Boolean),
     keycloak: {
       url: keycloakUrl,
       realm,
       // Differs from `url` once Keycloak is given a public hostname.
       issuer: env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`,
       audience: required("KEYCLOAK_AUDIENCE"),
-      clientId: required("KEYCLOAK_CLIENT_ID"),
-      clientSecret: required("KEYCLOAK_CLIENT_SECRET"),
       adminClientId: required("KEYCLOAK_ADMIN_CLIENT_ID"),
       adminClientSecret: required("KEYCLOAK_ADMIN_CLIENT_SECRET"),
     },
@@ -45,6 +47,6 @@ export function loadConfig(env = process.env) {
 export function loadMigrationConfig(env = process.env) {
   const required = reader(env);
   return {
-    databaseUrl: databaseUrl(required("MIGRATION_DATABASE_URL"), required("MIGRATION_DATABASE_PASSWORD")),
+    databaseUrl: withPassword(required("MIGRATION_DATABASE_URL"), required("MIGRATION_DATABASE_PASSWORD")),
   };
 }

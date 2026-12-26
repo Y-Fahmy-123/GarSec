@@ -10,10 +10,11 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test \"src/**/*.test.js\" \"test/security/*.test.js\"",
-    "test:e2e": "node --test test/e2e/org-login.e2e.js",
+    "test:e2e": "node --env-file=../../.env --test test/e2e/org-login.e2e.js",
     "lint": "echo 'lint: add eslint in S1' "
   },
   "dependencies": {
+    "@redis/client": "6.4.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "express": "4.21.2",

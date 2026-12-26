@@ -8,7 +8,7 @@ Duebird's secrets — the database and Redis passwords, Keycloak's, the vendor k
 # staging
 SIGNING_KEY="$(openssl rand -base64 48)" \
 DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... REDIS_PASSWORD=... \
-KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_CLIENT_SECRET=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
+KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
   ./make-secrets.sh duebird-staging
 ```
 
@@ -16,11 +16,11 @@ KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_CLIENT_SECRET=... KEYCLOAK_ADMIN_CLIENT_SEC
 |---|---|
 | `db-password` | The API, as `duebird_api` (row-level security applies) |
 | `db-migrator-password` | The migration init container only, as `duebird_migrator` |
-| `keycloak-client-secret` | The API, to sign people in (client `duebird-login`) |
+| `redis-password` | The API, as `duebird_api` on `redis-sessions` (rate limits) |
 | `keycloak-admin-client-secret` | The API, to create users in the `duebird` realm (client `duebird-provisioner`) |
 | `keycloak-admin-password` | Keycloak's own administrator. The API never receives it |
 
-The database roles come from [`../db/roles.sql`](../db/roles.sql) and the realm from [`../keycloak/duebird-realm.json`](../keycloak/duebird-realm.json), which reads both client secrets from Keycloak's environment.
+The database roles come from [`../db/roles.sql`](../db/roles.sql) and the realm from [`../keycloak/duebird-realm.json`](../keycloak/duebird-realm.json), which reads the client secret and mail settings from Keycloak's environment.
 
 ## What this is, and isn't (T-IDN-18)
 

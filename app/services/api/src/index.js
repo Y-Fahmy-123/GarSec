@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
 import { createPool } from "./db/pool.js";
 import { createSafeClient } from "./http/safe-client.js";
+import { createRedisStore } from "./ratelimit/redis-store.js";
 
 const config = loadConfig();
 const version = process.env.DUEBIRD_VERSION || "dev";
@@ -14,10 +15,14 @@ const environment = process.env.DUEBIRD_ENV || "local";
 const pool = createPool(config.databaseUrl);
 const keycloakHttp = createSafeClient({ allowedOrigins: [config.keycloak.url], internal: true });
 
+const rateLimitStore = createRedisStore(config.redisUrl);
+
 const app = createApp({
   database: createDatabase(pool),
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
   verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),
+  rateLimitStore,
+  trustedProxies: config.trustedProxies,
   version,
   environment,
 });
@@ -26,4 +31,7 @@ const server = app.listen(config.port, () =>
   console.log(`duebird-api listening on ${config.port} (${environment}, ${version})`));
 
 // Finish open requests when Kubernetes replaces the pod.
-process.on("SIGTERM", () => server.close(() => pool.end()));
+process.on("SIGTERM", () => server.close(() => {
+  rateLimitStore.close();
+  pool.end();
+}));

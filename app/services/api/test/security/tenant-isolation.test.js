@@ -104,6 +104,23 @@ test("A can't write a row into B", async () => {
     /row-level security/);
 });
 
+// Row-level security skips a table's owner, and FORCE is off because
+// resolve_caller depends on that (ADR-002, spike 1). So the design holds only
+// while the API's role isn't an owner, directly or through another role.
+// Superusers count as members of every role, so this covers them too.
+test("duebird_api owns nothing and can't become an owner or skip row-level security", async () => {
+  const owned = (role) => world.db.inspect(`
+    SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+       AND pg_has_role($1, c.relowner, 'MEMBER')`, [role]);
+  const tables = (await owned("duebird_migrator")).map((row) => row.relname);
+  assert.ok(tables.includes("users") && tables.includes("organizations")); // control: the query finds owners
+  assert.deepEqual(await owned("duebird_api"), []);
+  assert.deepEqual(
+    await world.db.inspect("SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles WHERE rolname = 'duebird_api'"),
+    [{ rolsuper: false, rolbypassrls: false, rolcreaterole: false }]);
+});
+
 test("every table with an organization has row-level security and a policy", async () => {
   const unprotected = await world.db.inspect(`
     SELECT c.relname FROM pg_class c

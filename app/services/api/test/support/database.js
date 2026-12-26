@@ -2,6 +2,7 @@
 // WebAssembly, so roles, policies and SECURITY DEFINER behave as in production.
 // It has one connection, so clients take turns, which also means every test
 // reuses a "pooled" connection.
+import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { createDatabase } from "../../src/db/database.js";
 import { migrate } from "../../src/db/migrate.js";
@@ -22,13 +23,16 @@ function createTestPool(db) {
   };
 }
 
+// The deployed role definitions themselves, with psql's variables filled in, so
+// a change to roles.sql is tested here too.
+async function rolesSql() {
+  const sql = await readFile(new URL("../../../../../infra/db/roles.sql", import.meta.url), "utf8");
+  return sql.replace(/^\\getenv.*$/gm, "").replaceAll(/:'\w+'/g, "'test'").replaceAll(":DBNAME", "postgres");
+}
+
 export async function startDatabase() {
   const db = await PGlite.create();
-  // Mirrors infra/db/roles.sql.
-  await db.exec(`
-    CREATE ROLE duebird_migrator; CREATE ROLE duebird_api;
-    GRANT USAGE, CREATE ON SCHEMA public TO duebird_migrator;
-    GRANT USAGE ON SCHEMA public TO duebird_api;`);
+  await db.exec(await rolesSql());
   const pool = createTestPool(db);
 
   await db.exec("SET ROLE duebird_migrator");
