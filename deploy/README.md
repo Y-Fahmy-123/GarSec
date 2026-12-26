@@ -14,7 +14,8 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 ```bash
 # Once per namespace: the secrets (see infra/secrets/README.md)
 helm upgrade --install duebird-data deploy/duebird-data \
-  -f deploy/duebird-data/values-staging.yaml --wait --timeout 10m
+  -f deploy/duebird-data/values-staging.yaml \
+  --set keycloak.image=git.duebird.local/duebird/keycloak@sha256:<the digest the pipeline built> --wait --timeout 10m
 helm upgrade --install duebird-api deploy/duebird \
   -f deploy/duebird/values-staging.yaml \
   --set image.repository=git.duebird.local/duebird/api \
@@ -57,17 +58,19 @@ The scripts in [`duebird-data/files/`](duebird-data/files/) create them **once, 
 
 ## Keycloak
 
-The realm is [`duebird-data/files/duebird-realm.json`](duebird-data/files/duebird-realm.json), also used by `app/compose.yaml`. It locks an account for a while after 5 failed sign-ins (the login rate limit) and requires passwords of at least 12 characters.
+The image is our own, from [`app/services/keycloak`](../app/services/keycloak/). There are two realms in [`duebird-data/files/`](duebird-data/files/), also used by `app/compose.yaml`: `duebird` for people who sign in directly (password, emailed link, Google, GitHub), and `duebird-sso` for people whose organization's own provider vouches for them. In `duebird-sso` nobody has a password and no accounts are linked ([spike 4](../docs/02-design/spike-results/spike-4.md)).
+
+The `duebird` realm locks an account for a while after 5 failed sign-ins (the login rate limit) and requires passwords of at least 12 characters.
 
 | Client | Kind | For |
 |---|---|---|
-| `duebird-spa` | Public, authorization code with PKCE | The web app. Redirects only to the environment's `app.` address |
+| `duebird-spa` (both realms) | Public, authorization code with PKCE | The web app. Redirects only to the environment's `app.` address |
 | `duebird-api` | Every sign-in method off, no secret set | The audience of access tokens (`aud=duebird-api`). It can't get tokens itself |
-| `duebird-provisioner` | Confidential, service account with `manage-users` only | Creating the user at signup and sending the verification email |
+| `duebird-provisioner` (both realms) | Confidential, service account. `manage-users`, plus `manage-identity-providers` in `duebird-sso` | Accounts at signup and invite, ending sessions, and organizations' providers |
 
-- **The realm is imported once.** After that, change it in Keycloak too: Keycloak skips a realm that already exists.
+- **Each realm is imported once.** After that, change it in Keycloak too: Keycloak skips a realm that already exists. **So upgrading an environment from before sprint 1 adds `duebird-sso` but leaves `duebird` as it was,** without magic links, social sign-in or the MFA level that single sign-on settings need. Until launch, the simplest way is to delete the namespace's PostgreSQL volume and install again.
 - **`keycloak.issuer` and `keycloak.publicUrl` must agree** (they're in different charts). If they don't, the API refuses every token.
-- **A new account can't sign in until its email is verified.** The link in the email names the `auth.` address.
+- **Social sign-in is off by default.** Add the provider's client ID and secret with `make-secrets.sh`, and set `keycloak.googleLogin` or `keycloak.githubLogin`, before the first install. The address to register there is `https://auth.<...>/realms/duebird/broker/google/endpoint` (or `github`).
 - **The `auth.` and `app.` addresses aren't served yet.** That needs Caddy, which must also keep the admin console off the public address (SC-ADM-1.3).
 
 Mail lands in the namespace's own Mailpit. To read it: `kubectl port-forward -n duebird-staging svc/mailpit 8025`.
@@ -76,7 +79,7 @@ Mail lands in the namespace's own Mailpit. To read it: `kubectl port-forward -n 
 
 `redis-sessions` holds the rate-limit counters (ADR-004). The API's user, `duebird_api`, can touch `rl:*` keys only, and the default user is off. Counters are in memory only, so a restart resets them. While it's down or full, limited routes answer 503.
 
-Once a proxy sits in front of the API, set `trustedProxies` in the `duebird` chart to its address. Until then every client behind it shares one rate limit.
+**When Caddy is deployed, set `trustedProxies`** in the `duebird` chart to its address. Until then every visitor behind it shares one limit on signup and links. Signed-in people are counted one by one either way. The API refuses to start with a range that trusts everyone.
 
 ## Memory and idle staging
 
@@ -98,15 +101,17 @@ In a throwaway kind cluster, with both environments running side by side, instal
 | Migrations finish before the first API pod is created. A failed migration stops the release and the running API is untouched | Confirmed |
 | `duebird_api` isn't an owner or superuser, can't bypass row-level security or create tables, and gets an error with no organization set | Confirmed |
 | No Duebird role can open Keycloak's database, and Keycloak can't open Duebird's | Confirmed |
-| Signup, the verification email in Mailpit, its link, then sign-in as `duebird-spa` with PKCE: the token opens `/v1/me`, which shows only the caller's own organization. Sign-in is refused before the link is used | Confirmed |
+| The whole end-to-end suite (`app/services/api/test/e2e`) in staging and in production: signup, sign-in by password, link, social and SSO, invites, limits | Confirmed |
+| The role matrix over HTTP: 9 operations as 8 kinds of session, including an MFA check that was really 11 minutes old | Confirmed |
+| Upgrading from the release before memberships: an owner keeps their organization, role and session. An account that a stranger had signed up goes to the email's owner, without the stranger's password | Confirmed |
+| An email domain verified through real DNS; refused without the record and with a wrong one | Confirmed |
+| Keycloak and the API reach public HTTPS addresses and nothing else outside the namespace; Redis reaches none | Confirmed, except the node's own Kubernetes API, which kindnet doesn't block for any pod |
 | `duebird-spa` is refused with a foreign redirect, without PKCE, and with a password grant. `duebird-api` can't get a token | Confirmed |
 | The 11th signup request in a minute gets 429, whatever `X-Forwarded-For` says, and both production API pods share the count | Confirmed |
 | With Redis stopped, limited routes answer 503. They recover by themselves when it's back | Confirmed |
 | Redis refuses `duebird_api` any other key or command, and refuses the default user | Confirmed |
-| `duebird-provisioner` has `manage-users` only: it can create users, but can't read clients or the realm's event settings | Confirmed |
+| In `duebird`, `duebird-provisioner` has `manage-users` only: it can create users, but can't read clients or the realm's event settings | Confirmed |
 | Staging sleeps, wakes, and is woken by a deploy, with its data kept | Confirmed |
 | Memory with no load | Keycloak 430–490 MB, PostgreSQL 55 MB, API 30 MB, Mailpit 8 MB |
 
-The lockout after repeated failures is covered by `make e2e`, in compose.
-
-**Not tested:** the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.
+**Not tested:** sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.

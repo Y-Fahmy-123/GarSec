@@ -5,9 +5,10 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus the first slice: `POST /v1/organizations` and `GET /v1/me`.
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings.
+- `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
 - `compose.yaml` — the API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local use and `make e2e`.
-- `Makefile` — `make install|test|image SERVICE=api`. CI runs these, so you run what CI runs.
+- `Makefile` — `make install|test|image SERVICE=api`, `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
 
 ## Paved roads
 
@@ -15,11 +16,14 @@ Every feature uses these. `make test` fails if code goes around them.
 
 | Need | Use | Rule |
 |---|---|---|
-| Read or write data | `database.withOrganization(req.caller, …)` in `src/db/` | Repositories exist only inside an organization. Row-level security is the second layer |
+| Read or write data | `database.withOrganization(req.membership, …)` in `src/db/` | Repositories exist only inside an organization. Row-level security is the second layer |
 | Change the schema | A new numbered file in `src/db/migrations/` | A tenant table needs row-level security and a policy |
 | Call another service | `createSafeClient` in `src/http/` | Listed origins only, no redirects. `internal: true` is for Duebird's own services only |
+| Call an address a customer gave | `createPublicClient` in `src/http/` | Public HTTPS addresses only |
+| Send email | `createMailer` in `src/mail/` | Plain text. Tokens go after the `#` in links |
 | Know who is calling | `authenticate` in `src/auth/`, then `req.caller` | Never take the organization from the request |
-| Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. Only `public-auth` and `standard` exist so far |
+| Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv` |
+| Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. `standard` counts the person. `sensitive` counts the organization: `limitOrganization`, after `authorize` |
 | Validate a body | `validateBody` in `src/contract.js` | The schema must match `api/openapi.yaml` |
 
 ## Try it
@@ -27,13 +31,15 @@ Every feature uses these. `make test` fails if code goes around them.
 ```bash
 cp .env.example .env     # fill in random values
 docker compose up -d --build --wait api
-curl -i localhost:8080/v1/organizations -H 'content-type: application/json' \
-  -d '{"organizationName":"Nile Design","email":"owner@nile.test","displayName":"Nile Owner","password":"<12+ characters>"}'
+curl -i localhost:8080/v1/signup -H 'content-type: application/json' \
+  -d '{"organizationName":"Nile Design","email":"owner@nile.test"}'
+# The token is in the email, after #token=
+curl -i localhost:8080/v1/signup/verify -H 'content-type: application/json' -d '{"token":"<token>"}'
 ```
 
-The verification email arrives in Mailpit at <http://localhost:8025>. The account can't sign in until its link is used.
+Mail arrives in Mailpit at <http://localhost:8025>. Nothing is created until the token is used. Then Keycloak emails a second link, for choosing a password.
 
-People sign in at Keycloak through the authorization code flow, never through the API. The web app that does this comes later; its client, `duebird-spa`, is already in the realm. Until then, `make e2e` goes through the whole flow with a client it creates and removes.
+People sign in at Keycloak through the authorization code flow, never through the API. The web app that does this comes later; its client, `duebird-spa`, is already in the realm. Until then, `make e2e` plays the browser. The same tests run against a cluster: see `services/api/test/support/environment.js`.
 
 ## Branches
 
