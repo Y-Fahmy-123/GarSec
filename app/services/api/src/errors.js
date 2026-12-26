@@ -11,7 +11,6 @@ export class ApiError extends Error {
 
 export const badRequest = () => new ApiError(400, "bad_request", "The request is not valid.");
 export const unauthorized = () => new ApiError(401, "unauthorized", "Sign in to continue.");
-export const invalidCredentials = () =>
-  new ApiError(401, "invalid_credentials", "The email or password is incorrect.");
+export const rateLimited = () => new ApiError(429, "rate_limited", "Too many requests. Try again later.");
 export const unavailable = (cause) =>
   new ApiError(503, "unavailable", "The service is temporarily unavailable.", { cause });

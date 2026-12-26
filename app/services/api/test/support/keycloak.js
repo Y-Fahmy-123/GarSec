@@ -1,7 +1,5 @@
-// A stand-in for Keycloak over real HTTP: JWKS, the token endpoint, and the
-// admin calls the API makes. Its refusals differ per reason, as Keycloak's do,
-// so a test can prove the API hides the difference. test/e2e runs against the
-// real one.
+// A stand-in for Keycloak over real HTTP: JWKS and the admin calls the API
+// makes. test/e2e runs against the real one.
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -18,12 +16,12 @@ const read = async (req) => {
 export async function startKeycloak() {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "realm-key", alg: "RS256", use: "sig" };
-  const users = new Map(); // email -> { subject, password, enabled }
-  const state = { failWith: null };
+  const users = new Map(); // email -> the account as created, plus { subject, mailed }
+  const state = { failWith: null, mailFails: false };
   let issuer;
 
   function sign({ claims = {}, key = privateKey, header = {}, expiresAt = "5m" } = {}) {
-    return new SignJWT({ typ: "Bearer", iss: issuer, aud: AUDIENCE, ...claims })
+    return new SignJWT({ typ: "Bearer", iss: issuer, aud: AUDIENCE, email_verified: true, ...claims })
       .setProtectedHeader({ alg: "RS256", kid: "realm-key", ...header })
       .setIssuedAt().setExpirationTime(expiresAt).sign(key);
   }
@@ -37,13 +35,7 @@ export async function startKeycloak() {
       const form = new URLSearchParams(await read(req));
       if (form.get("client_secret") !== "test") return [401, { error: "invalid_client" }];
       if (form.get("grant_type") === "client_credentials") return [200, { access_token: "admin" }];
-      const user = users.get(form.get("username"));
-      if (!user) return [401, { error: "invalid_grant", error_description: "User not found" }];
-      if (!user.enabled) return [400, { error: "invalid_grant", error_description: "Account disabled" }];
-      if (user.password !== form.get("password")) {
-        return [401, { error: "invalid_grant", error_description: "Invalid user credentials" }];
-      }
-      return [200, { access_token: await sign({ claims: { sub: user.subject } }), expires_in: 300 }];
+      return [400, { error: "unauthorized_client" }];
     }
 
     const usersPath = `/admin/realms/${REALM}/users`;
@@ -54,10 +46,18 @@ export async function startKeycloak() {
         for (const [email, user] of users) if (user.subject === subject) users.delete(email);
         return [204];
       }
-      const { email, credentials } = JSON.parse(await read(req));
+      if (req.method === "PUT") {
+        const [subject, action] = pathname.slice(usersPath.length + 1).split("/");
+        const user = [...users.values()].find((candidate) => candidate.subject === subject);
+        if (!user || action !== "send-verify-email") return [404, {}];
+        if (state.mailFails) return [500, { errorMessage: "Failed to send verify email" }];
+        user.mailed = { lifespan: new URL(req.url, "http://localhost").searchParams.get("lifespan") };
+        return [204];
+      }
+      const { email, ...account } = JSON.parse(await read(req));
       if (users.has(email)) return [409, { errorMessage: "User exists with same email" }];
       const subject = randomUUID();
-      users.set(email, { subject, password: credentials[0].value, enabled: true });
+      users.set(email, { ...account, subject, mailed: null });
       return [201, undefined, { location: `${issuer.replace("/realms", "/admin/realms")}/users/${subject}` }];
     }
     return [404, {}];
@@ -75,7 +75,6 @@ export async function startKeycloak() {
   return {
     config: {
       url, realm: REALM, issuer, audience: AUDIENCE,
-      clientId: "duebird-login", clientSecret: "test",
       adminClientId: "duebird-provisioner", adminClientSecret: "test",
     },
     issuer, publicKey, sign, state, users,

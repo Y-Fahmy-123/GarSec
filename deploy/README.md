@@ -34,7 +34,12 @@ The API won't start without these, and `helm --wait` fails the deploy if one is 
 - PostgreSQL at `postgres:5432` with a `duebird` database and the roles from [`infra/db/roles.sql`](../infra/db/roles.sql). An init container applies the migrations.
 - Keycloak at `keycloak:8080` with the realm from [`infra/keycloak/duebird-realm.json`](../infra/keycloak/duebird-realm.json).
 
-This chart doesn't deploy PostgreSQL or Keycloak. Host names and ports are in `values.yaml`.
+  Keycloak also needs `KEYCLOAK_ADMIN_CLIENT_SECRET`, `SMTP_HOST`, `SMTP_PORT` and `SMTP_FROM` in its environment when it imports the realm.
+- Redis at `redis-sessions:6379` with a `duebird_api` user, limited as in [`app/compose.yaml`](../app/compose.yaml). Without it, limited routes answer 503.
+
+Once a proxy sits in front of the API, set `trustedProxies` to its address. Until then every client behind it shares one rate limit.
+
+This chart doesn't deploy PostgreSQL, Redis or Keycloak. Host names and ports are in `values.yaml`.
 
 ## Verified (2026-12-26)
 

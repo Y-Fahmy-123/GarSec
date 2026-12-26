@@ -21,12 +21,22 @@ database:
   port: 5432
   name: duebird
 
+# The sessions and rate-limit instance (ADR-004), not the jobs one.
+redis:
+  host: redis-sessions
+  port: 6379
+
+# Addresses or subnets of the edge proxy, comma-separated. Rate limits count
+# client IPs. While this is empty, the API counts the address that connects to
+# it, so everyone behind a proxy would share one limit. List the proxy only:
+# whatever is listed here can claim to be any client.
+trustedProxies: ""
+
 keycloak:
   url: http://keycloak:8080
   issuer: ""             # set to the public realm URL once Keycloak has a public hostname
   realm: duebird
   audience: duebird-api
-  clientId: duebird-login
   adminClientId: duebird-provisioner
 
 resources:

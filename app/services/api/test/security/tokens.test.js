@@ -16,7 +16,7 @@ after(() => world.close());
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const claims = () => ({
-  typ: "Bearer", iss: world.keycloak.issuer, aud: "duebird-api", sub, iat: 1, exp: Math.floor(Date.now() / 1000) + 300,
+  typ: "Bearer", iss: world.keycloak.issuer, aud: "duebird-api", sub, email_verified: true, iat: 1, exp: Math.floor(Date.now() / 1000) + 300,
 });
 
 async function assertRefused(options) {
@@ -66,6 +66,12 @@ test("wrong or missing audience", async () => {
 
 test("a token of another type, such as an ID token", async () => {
   await assertRefused({ token: await world.keycloak.sign({ claims: { sub, typ: "ID" } }) });
+});
+
+test("an account whose email isn't verified (SC-ORG-1.2)", async () => {
+  for (const email_verified of [false, undefined, "true"]) {
+    await assertRefused({ token: await world.keycloak.sign({ claims: { sub, email_verified } }) });
+  }
 });
 
 test("alg none", () => assertRefused({ token: `${b64({ alg: "none" })}.${b64(claims())}.` }));

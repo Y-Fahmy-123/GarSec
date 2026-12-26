@@ -1,8 +1,8 @@
-// Calls to Keycloak's token endpoint and admin API. Every call goes through the
-// safe client passed in.
+// Calls to Keycloak's admin API, all through the safe client passed in. People
+// sign in at Keycloak itself (authorization code flow), never through this API.
 import { OutboundError } from "../http/safe-client.js";
 
-const FORM = { "content-type": "application/x-www-form-urlencoded" };
+const VERIFICATION_LIFETIME_SECONDS = 24 * 60 * 60; // SC-ORG-1.2
 const UUID = /\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
 function parse(response) {
@@ -17,16 +17,17 @@ export function createKeycloak(config, http) {
   const tokenUrl = `${config.url}/realms/${encodeURIComponent(config.realm)}/protocol/openid-connect/token`;
   const usersUrl = `${config.url}/admin/realms/${encodeURIComponent(config.realm)}/users`;
 
-  const requestToken = (params) =>
-    http.request(tokenUrl, { method: "POST", headers: FORM, body: new URLSearchParams(params).toString() });
-
   async function adminHeaders() {
     // A service account limited to managing users in this realm, not
     // Keycloak's own administrator.
-    const response = await requestToken({
-      grant_type: "client_credentials",
-      client_id: config.adminClientId,
-      client_secret: config.adminClientSecret,
+    const response = await http.request(tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: config.adminClientId,
+        client_secret: config.adminClientSecret,
+      }).toString(),
     });
     const token = response.status === 200 && parse(response).access_token;
     if (!token) throw new OutboundError("admin_sign_in_failed");
@@ -34,26 +35,7 @@ export function createKeycloak(config, http) {
   }
 
   return {
-    // Resolves to a token, or null when Keycloak refuses the credentials.
-    // Keycloak words its refusals differently (disabled, locked, unknown), so
-    // the reason is dropped here and can't reach a caller.
-    async passwordGrant({ email, password }) {
-      const response = await requestToken({
-        grant_type: "password",
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        scope: "openid",
-        username: email,
-        password,
-      });
-      const body = parse(response);
-      if (response.status === 200 && body.access_token) {
-        return { accessToken: body.access_token, expiresIn: body.expires_in };
-      }
-      if (body.error === "invalid_grant") return null;
-      throw new OutboundError("token_request_failed");
-    },
-
+    // The account can't sign in until its email is verified.
     // Resolves to { subject }, or { rejected: "exists" | "invalid" }.
     async createUser({ email, password }) {
       const headers = await adminHeaders();
@@ -65,6 +47,7 @@ export function createKeycloak(config, http) {
           email,
           enabled: true,
           emailVerified: false,
+          requiredActions: ["VERIFY_EMAIL"],
           credentials: [{ type: "password", value: password, temporary: false }],
         }),
       });
@@ -73,6 +56,13 @@ export function createKeycloak(config, http) {
       const subject = response.status === 201 && UUID.exec(response.headers.location ?? "")?.[1];
       if (!subject) throw new OutboundError("create_user_failed");
       return { subject };
+    },
+
+    async sendVerificationEmail(subject) {
+      const response = await http.request(
+        `${usersUrl}/${encodeURIComponent(subject)}/send-verify-email?lifespan=${VERIFICATION_LIFETIME_SECONDS}`,
+        { method: "PUT", headers: await adminHeaders() });
+      if (response.status !== 204) throw new OutboundError("verification_email_failed");
     },
 
     async deleteUser(subject) {

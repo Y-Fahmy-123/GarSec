@@ -49,6 +49,12 @@ spec:
               value: {{ printf "postgres://duebird_api@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
             - name: DATABASE_PASSWORD
               valueFrom: { secretKeyRef: { name: duebird-app, key: db-password } }
+            - name: REDIS_URL
+              value: {{ printf "redis://duebird_api@%s:%v" .Values.redis.host .Values.redis.port | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: duebird-app, key: redis-password } }
+            - name: TRUSTED_PROXIES
+              value: {{ .Values.trustedProxies | quote }}
             - name: KEYCLOAK_URL
               value: {{ .Values.keycloak.url | quote }}
             {{- with .Values.keycloak.issuer }}
@@ -59,10 +65,6 @@ spec:
               value: {{ .Values.keycloak.realm | quote }}
             - name: KEYCLOAK_AUDIENCE
               value: {{ .Values.keycloak.audience | quote }}
-            - name: KEYCLOAK_CLIENT_ID
-              value: {{ .Values.keycloak.clientId | quote }}
-            - name: KEYCLOAK_CLIENT_SECRET
-              valueFrom: { secretKeyRef: { name: duebird-app, key: keycloak-client-secret } }
             - name: KEYCLOAK_ADMIN_CLIENT_ID
               value: {{ .Values.keycloak.adminClientId | quote }}
             - name: KEYCLOAK_ADMIN_CLIENT_SECRET

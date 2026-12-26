@@ -26,5 +26,12 @@ export function createOrganizationService({ database, keycloak, log }) {
       throw error;
     }
     log("org.created", { requestId, subject: account.subject });
+
+    // Not awaited: waiting for the mail server, or failing with it, would tell
+    // the caller that the email is new. If this is lost, Keycloak sends another
+    // message when the owner first tries to sign in.
+    keycloak.sendVerificationEmail(account.subject).then(
+      () => log("org.verification_sent", { requestId, subject: account.subject }),
+      (error) => log("org.verification_failed", { requestId, subject: account.subject, ...describeError(error) }));
   };
 }
