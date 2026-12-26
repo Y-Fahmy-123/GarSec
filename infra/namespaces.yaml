@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: duebird-staging
+  labels: { duebird-env: staging }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: duebird-prod
+  labels: { duebird-env: prod }
