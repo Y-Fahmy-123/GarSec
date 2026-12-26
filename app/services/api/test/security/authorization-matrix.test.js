@@ -1,0 +1,172 @@
+// The authorization matrix, cell by cell (TC-X.1, SC-X.1). Every expected answer
+// comes from security/test-plan/authorization-matrix.csv, none from the code.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { parse } from "yaml";
+import { decide, policy } from "../../src/auth/policy.js";
+import { seconds } from "../support/keycloak.js";
+import { samlSettings, startWorld } from "../support/world.js";
+
+const root = new URL("../../../../../", import.meta.url);
+const contract = parse(await readFile(new URL("api/openapi.yaml", root), "utf8"));
+const [header, ...lines] = (await readFile(new URL("security/test-plan/authorization-matrix.csv", root), "utf8")).trim().split(/\r?\n/);
+const matrix = lines.map((line) => {
+  const cells = line.split(",");
+  return Object.fromEntries(header.split(",").map((name, i) => [name, cells[i]]));
+});
+const operations = Object.entries(contract.paths).flatMap(([path, methods]) =>
+  Object.entries(methods).map(([method, operation]) => ({ method: method.toUpperCase(), path, ...operation })));
+
+test("the matrix has a row for every operation inside an organization, and no others", () => {
+  const inside = operations.filter(({ path }) => path.startsWith("/v1/orgs/{orgId}"));
+  const key = ({ operationId, operation, method, path }) => `${operationId ?? operation} ${method} ${path}`;
+  assert.deepEqual(matrix.map(key).sort(), inside.map(key).sort());
+});
+
+test("the policy matches the matrix and the contract for all 50 operations", () => {
+  assert.equal(matrix.length, 50);
+  assert.deepEqual(Object.keys(policy).sort(), matrix.map((row) => row.operation).sort());
+  const now = Date.now();
+  const age = (seconds) => ({ mfa: true, signedInAt: Math.floor(now / 1000) - seconds });
+  const answers = { allow: "allow", 404: "not_found", "401 mfa_required": "mfa_required" };
+  for (const row of matrix) {
+    const { operation } = row;
+    for (const role of ["owner", "accountant", "viewer"]) {
+      assert.equal(decide({ operation, role, session: age(60), now }), answers[row[role]], `${operation} as ${role}`);
+    }
+    assert.equal(decide({ operation, role: "owner", session: age(660), now }), answers[row.owner_mfa_11min_old], `${operation}, old MFA`);
+    const { "x-roles": roles } = operations.find(({ operationId }) => operationId === operation);
+    assert.deepEqual(policy[operation].roles, roles.filter((role) => ["owner", "accountant", "viewer"].includes(role)), `${operation} x-roles`);
+  }
+});
+
+test("anything the policy doesn't know is refused", () => {
+  const session = { mfa: true, signedInAt: Date.now() / 1000 };
+  for (const role of ["staff", "", undefined, "constructor"]) assert.equal(decide({ operation: "getOrg", role, session }), "not_found");
+  for (const operation of ["nothing", "constructor", undefined]) assert.equal(decide({ operation, role: "owner", session }), "not_found");
+});
+
+// --- Over HTTP, for the operations served so far ---
+
+let world, a, b, domains, tokens;
+before(async () => {
+  world = await startWorld();
+  ({ a, b } = await world.populate());
+  await world.join(a.id, a.owner, "removed@nile.test", "owner");
+  const removedToken = await world.signIn("removed@nile.test", { at: seconds(-60) }); // an old session
+  // A role change signs its target out, so the target isn't one of the callers.
+  for (const org of [a, b]) org.members.target = await world.join(org.id, org.owner, `target@${org.id}.test`, "viewer");
+  // Mona's own provider at Delta; Nile has one too, for its own domain rows.
+  domains = { a: await world.enableSso(a.id, a.owner, "nile-sso.test"), b: await world.enableSso(b.id, b.owner, "books.test") };
+  const member = (await world.call("GET", `/v1/orgs/${a.id}/members`, { token: await world.signIn(a.owner) }))
+    .json.find(({ email }) => email === "removed@nile.test");
+  assert.equal((await world.call("DELETE", `/v1/orgs/${a.id}/members/${member.id}`, { token: await world.signIn(a.owner) })).status, 204);
+
+  // Not from a customer realm: API tokens and the staff realm are other issuers.
+  const from = (issuer, claims) => world.keycloak.sign({ claims: { iss: issuer, ...claims } });
+  const subject = world.keycloak.users.get(a.owner).subject;
+  tokens = {
+    owner: await world.signIn(a.owner, { mfaAge: 60 }),
+    accountant: await world.signIn(a.accountant, { mfaAge: 60 }),
+    viewer: await world.signIn(a.viewer, { mfaAge: 60 }),
+    owner_mfa_11min_old: await world.signIn(a.owner, { mfaAge: 660 }),
+    owner_of_other_org: await world.signIn(b.owner, { mfaAge: 60 }),
+    sso_session_of_other_org: await world.signInThrough(b.id, "mona@books.test"),
+    removed_member: removedToken,
+    token_right_scope: await from("https://api.duebird.test", { sub: subject, scope: "customers:read" }),
+    token_wrong_scope: await from("https://api.duebird.test", { sub: subject, scope: "invoices:read" }),
+    token_other_org: await from("https://api.duebird.test", { sub: world.keycloak.users.get(b.owner).subject, scope: "customers:read" }),
+    staff_not_impersonating: await from(world.keycloak.issuer.replace(/duebird$/, "duebird-staff"), { sub: subject }),
+    not_signed_in: undefined,
+  };
+});
+after(() => world.close());
+
+// A valid request for each served operation. `target` picks the object in the path.
+const requests = {
+  getOrg: () => ({}),
+  listMembers: () => ({}),
+  updateMember: async (org, i) => ({ memberId: org.members.target.id, body: { role: i % 2 ? "viewer" : "accountant" } }),
+  removeMember: async (org, i) => ({ memberId: (await world.join(org.id, org.owner, `leaver${i}-${Date.now()}@x.test`, "viewer")).id }),
+  createInvite: async (org, i) => ({ body: { email: `new${i}@x.test`, role: "viewer" } }),
+  getSso: () => ({}),
+  putSso: () => ({ body: samlSettings() }),
+  addSsoDomain: async (org, i) => ({ body: { domain: `d${i}.test` } }),
+  verifySsoDomain: async (org) => ({ domainId: domains[org === a ? "a" : "b"].id }),
+};
+const servedPaths = () => world.app._router.stack.filter((layer) => layer.route).flatMap(({ route }) =>
+  Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path.replace(/:(\w+)/g, "{$1}")}`));
+const served = () => matrix.filter((row) => servedPaths().includes(`${row.method} ${row.path}`));
+
+const send = (row, { memberId, domainId, body }, token, orgId = a.id) => world.call(row.method,
+  row.path.replace("{orgId}", orgId).replace("{memberId}", memberId).replace("{domainId}", domainId), { token, body });
+
+// Everything a refused request might have changed.
+const snapshot = async () => JSON.stringify(await Promise.all(
+  ["organizations", "memberships", "invites", "sso_configs", "sso_domains"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
+
+function assertCell(res, expected, label) {
+  if (expected === "allow") return assert.ok(res.status >= 200 && res.status < 300, `${label}: ${res.status} ${res.text}`);
+  const [status, code] = expected.split(" ");
+  assert.equal(res.status, Number(status), `${label}: ${res.text}`);
+  if (code) assert.equal(res.json.code, code, label);
+}
+
+test("every served operation answers every caller as the matrix says", async () => {
+  assert.deepEqual(served().map((row) => row.operation).sort(), Object.keys(requests).sort());
+  let cells = 0;
+  for (const row of served()) {
+    for (const persona of Object.keys(tokens)) {
+      const request = await requests[row.operation](a, cells);
+      const before = await snapshot();
+      const res = await send(row, request, tokens[persona]);
+      assertCell(res, row[persona], `${row.operation} as ${persona}`);
+      // Rule 3 of the test plan: after a refusal, nothing may have changed.
+      if (row[persona] !== "allow") assert.equal(await snapshot(), before, `${row.operation} as ${persona} changed something`);
+      cells += 1;
+    }
+  }
+  assert.equal(cells, 9 * 12);
+});
+
+test("another organization's ID in the caller's own path is a 404", async () => {
+  for (const row of served().filter(({ foreign_id_in_path: cell }) => cell !== "n/a")) {
+    const request = await requests[row.operation](b, 1);
+    const before = await snapshot();
+    assert.equal(row.foreign_id_in_path.split(":")[0], "404");
+    assertCell(await send(row, request, await world.signIn(a.owner, { mfaAge: 60 })), "404", `${row.operation}, foreign ID`);
+    assert.equal(await snapshot(), before, row.operation);
+    // Control: the same ID works for its own organization.
+    assertCell(await send(row, request, await world.signIn(b.owner, { mfaAge: 60 }), b.id), "allow", `${row.operation}, control`);
+  }
+});
+
+test("another organization's ID in the body is refused", async () => {
+  const rows = served().filter(({ foreign_id_in_body: cell }) => cell !== "n/a");
+  assert.deepEqual(rows.map((row) => `${row.operation} ${row.foreign_id_in_body}`), ["updateMember refused: keepApiKeyIds"]);
+  const before = await snapshot();
+  const res = await send(rows[0], { memberId: a.members.accountant.id, body: { role: "viewer", keepApiKeyIds: [b.members.viewer.id] } },
+    await world.signIn(a.owner, { mfaAge: 60 }));
+  assert.equal(res.status, 400);
+  assert.equal(await snapshot(), before);
+});
+
+test("an organization that doesn't exist looks like one the caller isn't in", async () => {
+  const token = await world.signIn(b.owner);
+  const answers = await Promise.all([a.id, "00000000-0000-4000-8000-000000000000", "1", "' OR 1=1"]
+    .map((id) => world.call("GET", `/v1/orgs/${encodeURIComponent(id)}`, { token })));
+  for (const { status, json } of answers) assert.deepEqual([status, json.code, json.message], [404, "not_found", "Not found."]);
+});
+
+test("refusals are logged with the person and the operation (SC-ORG-3.1)", async () => {
+  world.logs.length = 0;
+  await world.call("GET", `/v1/orgs/${a.id}/sso`, { token: await world.signIn(a.viewer) });
+  const [entry] = world.logs.filter(({ event }) => event === "authz.refused");
+  assert.equal(entry.operation, "getSso");
+  assert.equal(entry.userId, a.members.viewer.user.id);
+});
+
+test("staff_impersonating_owner", { todo: "needs the staff realm and back office (ADR-008); until then staff get 401" }, () => {
+  assert.fail("not built");
+});

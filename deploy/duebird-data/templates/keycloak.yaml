@@ -7,7 +7,7 @@ metadata:
   labels: { app: keycloak }
 # Keycloak fills in ${...} from its environment, so no secret is stored here.
 data:
-{{ (.Files.Glob "files/duebird-realm.json").AsConfig | indent 2 }}
+{{ (.Files.Glob "files/*-realm.json").AsConfig | indent 2 }}
 ---
 apiVersion: v1
 kind: Service
@@ -51,24 +51,14 @@ spec:
           command: [sh, -c, "until pg_isready -h postgres -U keycloak -d keycloak; do sleep 2; done"]
           securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
           resources: {{- toYaml .Values.mailpit.resources | nindent 12 }}
-        # Keycloak rewrites its own library folder for the chosen database at
-        # first start. Give it a writable copy; the rest stays read-only.
-        - name: copy-libraries
-          image: {{ include "duebird-data.image" .Values.keycloak.image }}
-          command: [cp, -r, /opt/keycloak/lib/quarkus/., /work/]
-          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
-          resources: {{- toYaml .Values.keycloak.resources | nindent 12 }}
-          volumeMounts:
-            - { name: libraries, mountPath: /work }
       containers:
         - name: keycloak
           image: {{ include "duebird-data.image" .Values.keycloak.image }}
-          args: [start, --import-realm]
+          args: [start, --optimized, --import-realm]   # the image is built for PostgreSQL
           ports:
             - { name: http, containerPort: 8080 }
             - { name: management, containerPort: 9000 }
           env:
-            - { name: KC_DB, value: postgres }
             - { name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak" }
             - { name: KC_DB_USERNAME, value: keycloak }
             {{- include "duebird-data.secretEnv" (list "KC_DB_PASSWORD" "keycloak-db-password") | nindent 12 }}
@@ -80,13 +70,17 @@ spec:
             # TLS (RA-001). Tokens still name the public address as issuer.
             - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
             - { name: KC_HTTP_ENABLED, value: "true" }
-            - { name: KC_HEALTH_ENABLED, value: "true" }
             - { name: KC_CACHE, value: local }
             # The default, 70%, leaves too little of the limit for the rest of the JVM.
             - { name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25" }
             # Read by the realm file.
             - name: DUEBIRD_APP_URL
               value: {{ required "keycloak.appUrl is required" .Values.keycloak.appUrl | quote }}
+            - { name: GOOGLE_LOGIN_ENABLED, value: {{ .Values.keycloak.googleLogin | quote }} }
+            - { name: GITHUB_LOGIN_ENABLED, value: {{ .Values.keycloak.githubLogin | quote }} }
+            {{- range $name := list "google-client-id" "google-client-secret" "github-client-id" "github-client-secret" }}
+            {{- include "duebird-data.optionalSecretEnv" (list ($name | upper | replace "-" "_") $name) | nindent 12 }}
+            {{- end }}
             - { name: SMTP_HOST, value: mailpit }
             - { name: SMTP_PORT, value: "1025" }
             - { name: SMTP_FROM, value: no-reply@duebird.test }
@@ -102,12 +96,10 @@ spec:
           securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
           resources: {{- toYaml .Values.keycloak.resources | nindent 12 }}
           volumeMounts:
-            - { name: libraries, mountPath: /opt/keycloak/lib/quarkus }
             - { name: data, mountPath: /opt/keycloak/data }
             - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - { name: libraries, emptyDir: {} }
         - { name: data, emptyDir: {} }
         - { name: tmp, emptyDir: {} }
         - { name: realm, configMap: { name: keycloak-realm } }

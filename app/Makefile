@@ -16,7 +16,7 @@ test:
 
 # The slice against real PostgreSQL, Redis, Keycloak and mail. Needs Docker and app/.env.
 e2e:
-	docker compose up -d --build --wait api
+	docker compose --profile test up -d --build --wait api fake-github
 	cd $(SVC_DIR) && npm run test:e2e
 
 # Build the image. REGISTRY and TAG are set by the pipeline.

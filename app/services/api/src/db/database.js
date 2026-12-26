@@ -38,28 +38,59 @@ export function createDatabase(pool) {
     });
   }
 
+  // One value from one of the narrow functions in the migrations.
+  async function lookup(text, values) {
+    const { rows } = await withConnection((client) => client.query(text, values));
+    return rows[0]?.id == null ? null : String(rows[0].id);
+  }
+
   return {
     withOrganization,
 
-    // From a verified token subject to { organizationId, userId }, or null.
+    // From the subject of a verified direct sign-in to the person and every
+    // organization it opens, or null if nobody has that account.
     async resolveCaller(subject) {
       const { rows } = await withConnection((client) =>
-        client.query("SELECT organization_id, user_id FROM resolve_caller($1)", [subject]));
-      if (rows.length !== 1) return null;
-      return Object.freeze({ organizationId: String(rows[0].organization_id), userId: String(rows[0].user_id) });
+        client.query("SELECT * FROM resolve_caller($1)", [subject]));
+      if (rows.length === 0) return null;
+      const [person] = rows;
+      return {
+        user: { id: String(person.user_id), publicId: person.user_public_id, email: person.email, displayName: person.display_name },
+        sessionsEndedAt: person.sessions_ended_at,
+        memberships: rows.filter((row) => row.organization_id !== null).map((row) => Object.freeze({
+          organizationId: String(row.organization_id), organizationPublicId: row.organization_public_id,
+          organizationName: row.organization_name, role: row.role,
+        })),
+      };
     },
 
-    // A new organization reserves its ID first, then is written inside its own
-    // tenant context, so creation needs no exception to the policies.
-    async createOrganization({ name, owner }) {
+    // The organization that owns a provider in the duebird-sso realm, or null.
+    resolveSsoOrganization: (publicId) => lookup("SELECT id FROM resolve_sso_organization($1) AS id", [publicId]),
+    resolveInvite: (tokenHash) => lookup("SELECT id FROM resolve_invite($1) AS id", [tokenHash]),
+
+    async startSignup({ tokenHash, email, organizationName, referralCode = null, lifetimeSeconds }) {
+      await withConnection((client) => client.query(
+        "SELECT FROM start_signup($1, $2, $3, $4, make_interval(secs => $5))",
+        [tokenHash, email, organizationName, referralCode, lifetimeSeconds]));
+    },
+    // The email of a signup that can still be verified, or null.
+    findSignup: (tokenHash) => lookup("SELECT id FROM find_signup($1) AS id", [tokenHash]),
+
+    // Uses up the signup and creates its organization and first owner, or
+    // returns null if it was used in the meantime. A new organization reserves
+    // its ID first, then is written inside its own tenant context, so creation
+    // needs no exception to the policies.
+    async createOrganization({ tokenHash, owner }) {
       const { rows } = await withConnection((client) =>
         client.query("SELECT nextval('organizations_id_seq') AS id"));
       const organizationId = String(rows[0].id);
-      await withOrganization({ organizationId }, async ({ organization, users }) => {
-        await organization.create({ name });
-        await users.create({ ...owner, role: "owner" });
+      return withOrganization({ organizationId }, async ({ signups, organization, users, members }) => {
+        const signup = await signups.use(tokenHash);
+        if (!signup) return null;
+        await organization.create({ name: signup.organizationName, referralCode: signup.referralCode });
+        await members.add({ userId: await users.register(owner), role: "owner" });
+        return organization.get();
       });
-      return { organizationId };
     },
   };
 }

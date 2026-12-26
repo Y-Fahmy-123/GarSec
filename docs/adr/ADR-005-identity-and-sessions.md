@@ -20,14 +20,16 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
     - `duebird-sso`: identities that come from a tenant's own provider. No passwords, no MFA enrolment, no self-service.
     - `duebird-staff`: staff, always with a passkey, no self-registration, and its own session cookie.
 - **Password sign-in, password reset, TOTP MFA, and brute-force protection** are Keycloak's.
-- **Enterprise SSO:** each tenant's OIDC provider is added to `duebird-sso`.
+- **Enterprise SSO:** each tenant's OIDC or SAML provider is added to `duebird-sso`.
     - Accounts are named by provider plus the provider's subject ID, and are **never linked** to an account in `duebird`. A tenant controls what its provider says, so its identities must not reach beyond that tenant.
     - The API creates a session only if the tenant has verified the email's domain. That session opens that tenant only.
     - When a tenant enforces SSO, it applies to members whose email domain the tenant has verified. Outside members, such as accountants, sign in directly.
     - The API fetches and checks the provider's metadata with the safe HTTP client (ADR-009), then writes the checked endpoints into Keycloak.
 - **Keycloak's admin console, the `master` realm and its account pages are never served on a public host.** Caddy forwards only the sign-in paths of the three realms.
 
-**Magic links** are implemented in the API, because Keycloak doesn't provide them: the API emails a token and, on verification, treats the password step as done. MFA is still required where enrolled. Magic links are refused for organizations that enforce SSO.
+**Magic links** are sent and checked by Keycloak, through a small provider of our own (`app/services/keycloak`), because Keycloak has none built in. Opening the link shows the account and waits for a click. MFA is still required where enrolled. For organizations that enforce SSO, the API keeps a magic-link sign-in out, like any other direct one.
+
+**Social sign-in** (Google, GitHub) is brokered into the `duebird` realm. A social identity creates or joins an account only if the provider has verified the email. Our provider checks that, because Keycloak doesn't: it takes GitHub's primary address whether or not it's verified.
 
 **Sessions**
 
@@ -67,3 +69,11 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 
 - Tenant identities moved to their own realm and never linked. This replaces the MFA step agreed on 22 December, which spike 4 broke.
 - Staff use passkeys, and Keycloak's admin console isn't public (threat model: T-STF-01, T-STF-02).
+
+**In sprint 1 (2026-12-26)**
+
+- Magic links moved from the API to Keycloak, so the API only ever validates tokens. The three `/v1/auth/magic-link` operations in the contract are marked as not served.
+- Social sign-in and SAML providers added.
+- Signup sets no password. The owner chooses one through Keycloak after verifying, or signs in by link.
+- Until the web app's session cookie exists, the API takes Keycloak's access tokens. Ending someone's access works by sign-in time: `users.sessions_ended_at` makes the API refuse every token from an earlier sign-in, and the API also ends the person's Keycloak sessions.
+- There's no scheduler yet, so the weekly domain check runs at the first SSO sign-in after a week.

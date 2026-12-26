@@ -40,6 +40,47 @@ function publicOnlyLookup(lookup) {
   };
 }
 
+// For addresses that a customer chose, such as their identity provider's: any
+// host, under the full public rules, with nothing internal ever allowed.
+export function createPublicClient({ lookup = dns.lookup } = {}) {
+  return {
+    async get(target) {
+      const url = parseUrl(target);
+      const client = createSafeClient({ allowedOrigins: [url.origin], lookup });
+      try {
+        return await client.request(url);
+      } finally {
+        await client.close();
+      }
+    },
+    // Refuses an address that `get` would refuse, without calling it.
+    async check(target) {
+      const url = parseUrl(target);
+      checkPublic(url);
+      await new Promise((resolve, reject) => publicOnlyLookup(lookup)(
+        url.hostname.replace(/^\[|\]$/g, ""), { all: true }, (error) => (error ? reject(asOutbound(error)) : resolve())));
+    },
+  };
+}
+
+const asOutbound = (error) => (error instanceof OutboundError ? error : new OutboundError("lookup_failed", { cause: error }));
+
+function parseUrl(target) {
+  try {
+    return new URL(target);
+  } catch {
+    throw new OutboundError("invalid_url");
+  }
+}
+
+function checkPublic(url) {
+  if (url.username || url.password) throw new OutboundError("credentials_in_url");
+  if (url.protocol !== "https:" || url.port !== "") throw new OutboundError("https_required");
+  // A literal address never reaches the DNS lookup, so it's checked here.
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && !isPublicAddress(host)) throw new OutboundError("address_refused");
+}
+
 export function createSafeClient({
   allowedOrigins,
   internal = false,
@@ -58,11 +99,7 @@ export function createSafeClient({
   function check(url) {
     if (!allowed.has(url.origin)) throw new OutboundError("host_not_allowed");
     if (url.username || url.password) throw new OutboundError("credentials_in_url");
-    if (internal) return;
-    if (url.protocol !== "https:" || url.port !== "") throw new OutboundError("https_required");
-    // A literal address never reaches the DNS lookup, so it's checked here.
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    if (isIP(host) && !isPublicAddress(host)) throw new OutboundError("address_refused");
+    if (!internal) checkPublic(url);
   }
 
   return {

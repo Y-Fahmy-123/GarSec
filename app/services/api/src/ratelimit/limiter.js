@@ -1,33 +1,66 @@
-// Enforces the rate-limit classes of docs/01-requirements/sensitive-flows.md.
-// Every limit here is counted per client IP, in fixed windows.
+// Enforces the rate-limit classes of docs/01-requirements/sensitive-flows.md, in
+// fixed windows.
+import { createHash } from "node:crypto";
 import { rateLimited, unavailable } from "../errors.js";
 import { clientKey } from "./client-ip.js";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 
 export const limits = {
   "public-auth": { max: 10, windowMs: MINUTE },
   standard: { max: 300, windowMs: MINUTE },
+  sensitive: { max: 30, windowMs: HOUR },
   // The threshold for the signup flow, on top of its `public-auth` class.
-  signup: { max: 5, windowMs: 60 * MINUTE },
+  signup: { max: 5, windowMs: HOUR },
+  // The other half of `public-auth`: one email address or token.
+  target: { max: 5, windowMs: HOUR },
 };
 
 export function createRateLimiter({ store, log }) {
-  return function limit(name) {
+  async function count(req, name, key) {
     const { max, windowMs } = limits[name];
-    return async function enforceLimit(req, res, next) {
-      const ip = clientKey(req);
-      let hit;
-      try {
-        hit = await store.hit(`rl:${name}:${ip}`, windowMs);
-      } catch (error) {
-        // Without the counter there is no limit, so refuse (CLAUDE.md rule 6).
-        return next(unavailable(error));
-      }
-      if (hit.count <= max) return next();
-      log("rate_limit.exceeded", { requestId: req.id, limit: name, ip, count: hit.count });
+    let hit;
+    try {
+      hit = await store.hit(`rl:${name}:${key}`, windowMs);
+    } catch (error) {
+      // Without the counter there is no limit, so refuse (CLAUDE.md rule 6).
+      throw unavailable(error);
+    }
+    if (hit.count <= max) return null;
+    log("rate_limit.exceeded", { requestId: req.id, limit: name, key, count: hit.count });
+    return hit;
+  }
+
+  const enforce = (name, keyOf) => async function enforceLimit(req, res, next) {
+    try {
+      const hit = await count(req, name, keyOf(req));
+      if (!hit) return next();
       res.set("retry-after", String(Math.max(1, Math.ceil(hit.resetMs / 1000))));
       return next(rateLimited());
-    };
+    } catch (error) {
+      return next(error);
+    }
+  };
+
+  // Hashed, because keys are logged and emails and tokens mustn't be (SC-X.9).
+  const targetKey = (value) => createHash("sha256").update(value).digest("hex");
+
+  return {
+    // `public-auth` and `signup` count the client's address. `standard` counts
+    // the signed-in user, wherever they connect from, and falls back to the
+    // address when there is no valid token.
+    limit: (name) => enforce(name, (req) => {
+      const { session } = req;
+      return name === "standard" && session
+        ? `user:${session.provider ? "sso" : "direct"}:${session.subject}` : clientKey(req);
+    }),
+    // Counts the organization, so it goes after `authorize`: strangers can't use
+    // up an organization's allowance.
+    limitOrganization: (name) => enforce(name, (req) => `org:${req.membership.organizationId}`),
+    limitToken: enforce("target", (req) => targetKey(req.body.token)),
+    // True while `email` is within its limit. The caller refuses silently, so
+    // the answer doesn't depend on the address.
+    withinEmailLimit: async (req, email) => !await count(req, "target", targetKey(email)),
   };
 }

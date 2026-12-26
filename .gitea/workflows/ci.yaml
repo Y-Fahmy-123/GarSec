@@ -35,23 +35,30 @@ jobs:
     runs-on: deploy
     outputs:
       digest: ${{ steps.push.outputs.digest }}
+      keycloak-digest: ${{ steps.push.outputs.keycloak-digest }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
-      - name: build image
-        run: docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
+      - name: build images
+        run: |
+          docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
+          docker build -t "$REGISTRY/duebird/keycloak:${GITHUB_SHA}" app/services/keycloak
         env:
           REGISTRY: ${{ vars.REGISTRY }}
-      - name: push image and capture digest
+      - name: push images and capture their digests
         id: push
         env:
           REGISTRY: ${{ vars.REGISTRY }}
           CI_BOT_TOKEN: ${{ secrets.CI_BOT_TOKEN }}   # used ONLY here (T-CICD-12)
         run: |
           echo "$CI_BOT_TOKEN" | docker login "$REGISTRY" -u ci-bot --password-stdin
-          docker push "$REGISTRY/duebird/api:${GITHUB_SHA}"
           # The digest is what we deploy — never the moving tag (T-CICD-13).
-          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$REGISTRY/duebird/api:${GITHUB_SHA}" | cut -d@ -f2)
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          push() {  # push <service> <output name>
+            docker push "$REGISTRY/duebird/$1:${GITHUB_SHA}"
+            DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "$REGISTRY/duebird/$1:${GITHUB_SHA}" | cut -d@ -f2)
+            echo "$2=$DIGEST" >> "$GITHUB_OUTPUT"
+          }
+          push api digest
+          push keycloak keycloak-digest
           docker logout "$REGISTRY"
       - name: deploy to staging by digest
         env:
@@ -61,6 +68,7 @@ jobs:
           HELM_DRIVER: configmap
           REGISTRY: ${{ vars.REGISTRY }}
           DIGEST: ${{ steps.push.outputs.digest }}
+          KEYCLOAK_DIGEST: ${{ steps.push.outputs.keycloak-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
           # The datastores and Keycloak first: the API's migrations run before anything
@@ -68,6 +76,7 @@ jobs:
           # wakes staging if it was scaled to zero.
           helm upgrade --install duebird-data deploy/duebird-data \
             -f deploy/duebird-data/values-staging.yaml \
+            --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-staging.yaml \

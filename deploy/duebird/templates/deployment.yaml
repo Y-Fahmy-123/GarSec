@@ -12,6 +12,12 @@ spec:
     metadata:
       labels: { app: duebird-web }
     spec:
+      # The API pod faces user input, so it is the likeliest to be compromised.
+      # NetworkPolicy cannot block egress to the API server (it runs on the node's
+      # host network), so the reliable control is to deny the pod a token at all.
+      # The default ServiceAccount has no RBAC, but an unused token is still a
+      # credential an attacker could replay; keep it off the pod entirely.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -46,12 +52,22 @@ spec:
             {{- end }}
             - name: KEYCLOAK_REALM
               value: {{ .Values.keycloak.realm | quote }}
+            - name: KEYCLOAK_SSO_REALM
+              value: {{ .Values.keycloak.ssoRealm | quote }}
             - name: KEYCLOAK_AUDIENCE
               value: {{ .Values.keycloak.audience | quote }}
             - name: KEYCLOAK_ADMIN_CLIENT_ID
               value: {{ .Values.keycloak.adminClientId | quote }}
             - name: KEYCLOAK_ADMIN_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: duebird-app, key: keycloak-admin-client-secret } }
+            - name: APP_URL
+              value: {{ required "appUrl is required" .Values.appUrl | quote }}
+            - name: SMTP_HOST
+              value: {{ .Values.mail.host | quote }}
+            - name: SMTP_PORT
+              value: {{ .Values.mail.port | quote }}
+            - name: SMTP_FROM
+              value: {{ .Values.mail.from | quote }}
           readinessProbe:
             httpGet: { path: /healthz, port: {{ .Values.service.port }} }
           securityContext:

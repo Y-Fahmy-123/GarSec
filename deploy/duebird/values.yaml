@@ -28,17 +28,28 @@ redis:
   port: 6379
 
 # Addresses or subnets of the edge proxy, comma-separated. Rate limits count
-# client IPs. While this is empty, the API counts the address that connects to
+# client IPs, except for signed-in people, who are counted themselves. While this is empty, the API counts the address that connects to
 # it, so everyone behind a proxy would share one limit. List the proxy only:
-# whatever is listed here can claim to be any client.
+# whatever is listed here can claim to be any client. The API refuses to start
+# if a range is larger than /8. Caddy goes here once it's deployed.
 trustedProxies: ""
 
 keycloak:
   url: http://keycloak:8080
   issuer: ""             # the public realm URL, set per environment
   realm: duebird
+  ssoRealm: duebird-sso  # people who sign in through their organization's provider
   audience: duebird-api
   adminClientId: duebird-provisioner
+
+# The web app's address, for links in email. Set per environment; the same as
+# keycloak.appUrl in the duebird-data chart.
+appUrl: ""
+
+mail:
+  host: mailpit
+  port: 1025
+  from: no-reply@duebird.test
 
 resources:
   requests: { cpu: 50m, memory: 64Mi }

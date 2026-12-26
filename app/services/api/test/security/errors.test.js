@@ -17,6 +17,7 @@ before(async () => {
         : database.resolveCaller(subject),
       createOrganization: (input) => database.createOrganization(
         breakDatabase ? { ...input, owner: { ...input.owner, displayName: null } } : input),
+      startSignup: (input) => database.startSignup(breakDatabase ? { ...input, email: null } : input),
     }),
   });
   await world.signUp(nile);
@@ -29,36 +30,43 @@ function assertGeneric(res, status) {
   assert.doesNotMatch(res.text, /select|insert|column|relation|table|constraint|postgres|keycloak|node_modules|\bat |127\.0\.0\.1|SyntaxError/i);
 }
 
-test("a database failure on every endpoint that uses it", async () => {
-  const token = await world.signIn(nile);
+const verify = (token) => world.call("POST", "/v1/signup/verify", { body: { token } });
+const requested = async (email) => {
+  assert.equal((await world.call("POST", "/v1/signup", { body: { ...nile, email } })).status, 202);
+  return (await world.mailTo(email, "signup")).token;
+};
+const organizations = async () => (await world.db.inspect("SELECT 1 FROM organizations")).length;
+
+test("a database failure on every kind of route", async () => {
+  const token = await world.signIn(nile.email);
+  const link = await requested("half@nile.test");
   breakDatabase = true;
   try {
     assertGeneric(await world.call("GET", "/v1/me", { token }), 503);
-    assertGeneric(await world.signUp({ ...nile, email: "half@nile.test" }), 500);
+    assertGeneric(await world.call("POST", "/v1/signup", { body: { ...nile, email: "none@nile.test" } }), 500);
+    assertGeneric(await verify(link), 500);
   } finally {
     breakDatabase = false;
   }
-  // Neither half was kept, so the same person can try again.
-  assert.equal(world.keycloak.users.has("half@nile.test"), false);
-  assert.equal((await world.db.inspect("SELECT 1 FROM organizations")).length, 1);
-  assert.equal((await world.signUp({ ...nile, email: "half@nile.test" })).status, 202);
-  assert.equal(world.keycloak.users.has("half@nile.test"), true);
+  // Neither half of the organization was kept, so the same link still works.
+  assert.equal(await organizations(), 1);
+  assert.equal((await verify(link)).status, 201);
 });
 
 test("a Keycloak failure denies and creates nothing", async () => {
-  const count = async () => (await world.db.inspect("SELECT 1 FROM organizations")).length;
-  const before = await count();
+  const link = await requested("other@nile.test");
+  const before = await organizations();
   world.keycloak.state.failWith = 500;
   try {
-    assertGeneric(await world.signUp({ ...nile, email: "other@nile.test" }), 503);
+    assertGeneric(await verify(link), 503);
   } finally {
     world.keycloak.state.failWith = null;
   }
-  assert.equal(await count(), before);
+  assert.equal(await organizations(), before);
 });
 
 test("broken JSON, oversized bodies and unknown paths", async () => {
-  const path = "/v1/organizations";
+  const path = "/v1/signup";
   assertGeneric(await world.call("POST", path, { body: "{\"email\": " }), 400);
   assertGeneric(await world.call("POST", path, { body: { email: "x".repeat(20_000) } }), 400);
   assertGeneric(await world.call("POST", path), 400);
@@ -69,20 +77,21 @@ test("broken JSON, oversized bodies and unknown paths", async () => {
 });
 
 test("unknown and server-set fields are refused and store nothing", async () => {
-  const rows = () => world.db.inspect("SELECT * FROM users ORDER BY id");
+  const rows = () => world.db.inspect("SELECT * FROM signups ORDER BY id");
   const before = await rows();
-  for (const extra of [{ role: "owner" }, { organizationId: 1 }, { id: 1 }, { keycloakSubject: "x" }, { credit_balance: 100 }]) {
-    assertGeneric(await world.signUp({ ...nile, email: "extra@nile.test", ...extra }), 400);
+  const send = (extra) => world.call("POST", "/v1/signup", { body: { ...nile, email: "extra@nile.test", ...extra } });
+  for (const extra of [{ role: "owner" }, { organizationId: 1 }, { id: 1 }, { password: "PLACEHOLDER-secret" }, { credit_balance: 100 }]) {
+    assertGeneric(await send(extra), 400);
   }
-  for (const bad of [{ email: "nope" }, { password: "elevenchars" }, { organizationName: "" }, { displayName: "a\u0000b" }, { email: ["a@b.test"] }]) {
-    assertGeneric(await world.signUp({ ...nile, email: "extra@nile.test", ...bad }), 400);
+  for (const bad of [{ email: "nope" }, { organizationName: "" }, { organizationName: "a\u0000b" }, { organizationName: "a\r\nBcc: x@y.test" }, { email: ["a@b.test"] }, { referralCode: "no spaces" }]) {
+    assertGeneric(await send(bad), 400);
   }
   assert.deepEqual(await rows(), before);
 });
 
 test("SQL in a text field is stored as text", async () => {
   const organizationName = "'); DROP TABLE users; --";
-  await world.signUp({ ...nile, email: "quotes@nile.test", organizationName });
-  const me = await world.call("GET", "/v1/me", { token: await world.signIn({ ...nile, email: "quotes@nile.test" }) });
+  await world.signUp({ email: "quotes@nile.test", organizationName });
+  const me = await world.call("GET", "/v1/me", { token: await world.signIn("quotes@nile.test") });
   assert.equal(me.json.memberships[0].orgName, organizationName);
 });
