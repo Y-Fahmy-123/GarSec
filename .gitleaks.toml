@@ -1,0 +1,26 @@
+# Secret scanning for Duebird. Blocks commits and CI when a secret appears.
+# Uses gitleaks' built-in rules, plus an allowlist for this learning repo's
+# deliberate placeholders (which are clearly fake and never real credentials).
+title = "Duebird gitleaks"
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known-safe placeholders in docs and examples"
+regexTarget = "match"
+regexes = [
+  '''PLACEHOLDER''',
+  '''fixed-smoke-test-pw''',
+  '''fixed-smoke-pw''',
+  '''Spike-pass-123''',
+  '''Admin-pass-123''',
+  '''Stranger-123''',
+  '''Dev-pass-123''',
+  '''deadbeef''',
+  # False positive: S3 object keys in the file-store check, not secrets.
+  '''marks/(encrypted|plain)''',
+]
+paths = [
+  '''.*\.example$''',
+  '''platform/registry/pypi\.htpasswd$''',
+]

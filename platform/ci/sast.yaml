@@ -1,0 +1,16 @@
+# Day-one control (WARN-ONLY): Semgrep comments, it does not block, until the
+# team has tuned out the noise. Flipping this to blocking is a later decision.
+name: sast
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  semgrep:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: semgrep (warn-only)
+        run: |
+          # `|| echo` keeps it non-blocking on purpose.
+          docker run --rm -v "$PWD:/src" semgrep/semgrep:1.90.0 \
+            semgrep scan --config=auto --error /src || echo "::warning::Semgrep found issues (warn-only for now)"

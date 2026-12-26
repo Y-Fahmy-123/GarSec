@@ -83,7 +83,7 @@ Two service accounts exist. `ci-bot` publishes packages and writes build statuse
 - **Privileged jobs run a `make` target from `main`,** never the version in the pull request's own branch, so a pull request can't rewrite what CI runs while holding a token (T-CICD-08).
 - **A fork or untrusted pull request runs no job until a maintainer approves it** (T-CICD-09).
 - **Each runner builds against its own sidecar Docker daemon, never the host socket** (T-CICD-07). The sidecar is isolated from the machine; a job that escapes it lands in the sidecar, not on the host. Rootless is a one-line hardening upgrade.
-- **The cluster deploys by image digest,** the exact one the pipeline built and recorded — not a moving `staging` or `release` tag (T-CICD-13, T-CICD-19). Signing the image is the stronger fix and waits — **[RA-007](../../security/risk-register.md)**.
+- **The cluster deploys by image digest,** the exact one the pipeline built and recorded — not a moving `staging` or `release` tag (T-CICD-13, T-CICD-19). The [Helm chart](../../deploy/README.md) refuses to render without a `sha256:` digest. Signing the image is the stronger fix and waits — **[RA-007](../../security/risk-register.md)**.
 - **Dependencies:** npm installs go through Verdaccio. Python installs use our registry, and our own package names can't be shadowed by a higher version on the public index (T-CICD-11).
 - **Build jobs have limited network egress** — only the package proxies and the registry, so a poisoned build can't send a secret out (T-CICD-15).
 
@@ -121,8 +121,8 @@ Job logs stay in Gitea for now. A copy in a store the pipeline's own accounts ca
 
 On from the first commit, so the habit forms before there's much code:
 
-- **Secret scanning blocks a commit** that contains a key (gitleaks, as a pre-commit hook and in CI).
-- **SAST and dependency scanning run in warn-only mode** — they comment, they don't block — until the team has tuned out the noise. Turning them to blocking is a P4 decision.
+- **Secret scanning blocks a commit** that contains a key (gitleaks, as a [pre-commit hook](../../.pre-commit-config.yaml) and in [CI](../../platform/ci/README.md)).
+- **SAST and dependency scanning run in warn-only mode** — they comment, they don't block — until the team has tuned out the noise. Turning them to blocking is a step-6 decision. Workflows in [`platform/ci/`](../../platform/ci/README.md).
 
 ## Runners
 

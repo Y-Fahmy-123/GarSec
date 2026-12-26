@@ -1,0 +1,19 @@
+# Defaults. Per-environment values are in values-staging.yaml / values-prod.yaml.
+# The pipeline sets image.digest to the exact image it built and tested.
+environment: ""          # staging | prod, set per environment
+replicas: 1
+
+image:
+  repository: ""         # e.g. git.duebird.local/duebird/app
+  # Deploy by DIGEST, never a tag. The pipeline fills this with the digest it
+  # built. A tag can be moved; a digest can't (T-CICD-13). The template refuses
+  # to render without it.
+  digest: ""             # e.g. sha256:abc123...
+  pullPolicy: IfNotPresent
+
+service:
+  port: 8080
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits:   { cpu: 500m, memory: 256Mi }
