@@ -65,6 +65,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -81,15 +83,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '201':
@@ -106,40 +100,13 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
-      x-roles:
-      - anonymous
-      x-rate-limit-class: public-auth
-      x-security-impact: true
-      x-audit-event: org.created
-  /v1/organizations:
-    post:
-      summary: Create an organization and its first owner
-      operationId: createOrganization
-      tags:
-      - Organizations
-      description: 'Creates the owner''s account in the `duebird` realm, then the organization, and has Keycloak email a verification
-        link that is valid for 24 hours. The account can''t sign in until the link is used. Limited to 5 an hour per IP on
-        top of its class. Unlike `signup`, it creates the organization before the email is verified (SC-ORG-1.2).'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OrganizationCreate'
-      security: []
-      responses:
-        '202':
-          description: Accepted; the owner can sign in after verifying the email. Same response whether or not the email is already registered.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '429':
-          $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
       x-security-impact: true
+      x-audit-event: org.created
   /v1/me:
     get:
       summary: Current user and memberships
@@ -182,6 +149,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Organization
@@ -197,6 +165,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -283,6 +253,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Members
@@ -300,6 +271,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -322,22 +295,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - role
-              additionalProperties: false
-              properties:
-                role:
-                  $ref: '#/components/schemas/Role'
-                keepApiKeyIds:
-                  type: array
-                  maxItems: 50
-                  items:
-                    type: string
-                    format: uuid
-                  description: 'When demoting an owner: keys they created that stay active. All others are revoked.'
+              $ref: '#/components/schemas/MemberUpdate'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Updated
@@ -353,6 +314,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -369,6 +332,7 @@ paths:
       - $ref: '#/components/parameters/memberId'
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Removed
@@ -380,6 +344,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -401,6 +367,7 @@ paths:
               $ref: '#/components/schemas/InviteCreate'
       security:
       - session: []
+      - userToken: []
       responses:
         '201':
           description: Invite sent
@@ -416,6 +383,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -433,17 +402,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Joined
@@ -459,6 +421,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - authenticated
       x-rate-limit-class: public-auth
@@ -503,6 +467,8 @@ paths:
       operationId: requestMagicLink
       tags:
       - Sign-in
+      deprecated: true
+      description: Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1).
       requestBody:
         required: true
         content:
@@ -540,21 +506,14 @@ paths:
       operationId: previewMagicLink
       tags:
       - Sign-in
-      description: Doesn't use up the token and doesn't sign anyone in.
+      deprecated: true
+      description: 'Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1). Doesn''t use up the token and doesn''t sign anyone in.'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '200':
@@ -629,21 +588,14 @@ paths:
       operationId: verifyMagicLink
       tags:
       - Sign-in
-      description: 'Token: at least 128 bits from a CSPRNG, single use, expires after 15 minutes, stored hashed.'
+      deprecated: true
+      description: 'Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1). Token: at least 128 bits from a CSPRNG, single use, expires after 15 minutes, stored hashed.'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '200':
@@ -756,6 +708,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Configuration
@@ -771,16 +724,19 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: standard
       x-security-impact: true
     put:
-      summary: Configure enterprise SSO (OIDC)
+      summary: Configure enterprise SSO (OIDC or SAML)
       operationId: putSso
       tags:
       - Enterprise SSO
-      description: Only users whose email domain the organization has verified are linked through this provider.
+      description: Opens this organization only, and only for emails in a domain it has verified. Identities are never linked to
+        a person's own account.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -791,6 +747,7 @@ paths:
               $ref: '#/components/schemas/SsoConfigUpdate'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Saved
@@ -806,6 +763,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -824,17 +783,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - domain
-              additionalProperties: false
-              properties:
-                domain:
-                  type: string
-                  format: hostname
-                  maxLength: 253
+              $ref: '#/components/schemas/SsoDomainCreate'
       security:
       - session: []
+      - userToken: []
       responses:
         '201':
           description: DNS TXT record to publish
@@ -850,6 +802,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -866,6 +820,7 @@ paths:
       - $ref: '#/components/parameters/domainId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Verification result
@@ -881,6 +836,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -2544,9 +2501,11 @@ components:
       description: Access token from /v1/oauth/token. RS256 only; aud=duebird-api; 15 minutes.
     userToken:
       type: oauth2
-      description: Access token from the `duebird` Keycloak realm, sent as a bearer token. People sign in at Keycloak through
-        the authorization code flow with PKCE; the API never receives a password at sign-in. RS256 only; aud=duebird-api;
-        verified email required; 15 minutes at most.
+      description: Access token from Keycloak, sent as a bearer token. People sign in at Keycloak through the authorization
+        code flow with PKCE; the API never receives a password. From the `duebird` realm it opens all of the person's
+        organizations and needs a verified email. From the `duebird-sso` realm it opens only the organization whose provider
+        was used, and only for an email in a domain that organization has verified. RS256 only; aud=duebird-api; 15 minutes
+        at most.
       flows:
         authorizationCode:
           authorizationUrl: https://auth.duebird.test/realms/duebird/protocol/openid-connect/auth
@@ -2753,6 +2712,41 @@ components:
         requestId:
           type: string
       description: Generic message only; no stack traces, SQL, hostnames or internal IDs.
+    LinkToken:
+      type: object
+      required:
+      - token
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 64
+    MemberUpdate:
+      type: object
+      required:
+      - role
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        keepApiKeyIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+          description: 'When demoting an owner: keys they created that stay active. All others are revoked.'
+    SsoDomainCreate:
+      type: object
+      required:
+      - domain
+      additionalProperties: false
+      properties:
+        domain:
+          type: string
+          format: hostname
+          maxLength: 253
     SignupRequest:
       type: object
       required:
@@ -2768,37 +2762,10 @@ components:
           type: string
           minLength: 1
           maxLength: 120
+          pattern: ^[^\x00-\x1f\x7f]+$
         referralCode:
           type: string
           pattern: ^[A-Za-z0-9]{8,16}$
-    OrganizationCreate:
-      type: object
-      required:
-      - organizationName
-      - email
-      - displayName
-      - password
-      additionalProperties: false
-      properties:
-        organizationName:
-          type: string
-          minLength: 1
-          maxLength: 120
-          pattern: ^[^\x00-\x1f\x7f]+$
-        email:
-          type: string
-          format: email
-          maxLength: 254
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 120
-          pattern: ^[^\x00-\x1f\x7f]+$
-        password:
-          type: string
-          minLength: 12
-          maxLength: 128
-          writeOnly: true
     Organization:
       type: object
       properties:
@@ -2947,9 +2914,13 @@ components:
       properties:
         enabled:
           type: boolean
+        protocol:
+          type: string
+          enum:
+          - oidc
+          - saml
         issuer:
           type: string
-          format: uri
         clientId:
           type: string
         enforced:
@@ -2958,8 +2929,19 @@ components:
           type: array
           items:
             type: string
+        redirectUri:
+          type: string
+          format: uri
+          description: Address to register at the provider. The same before and after it's configured.
+        providerAlias:
+          type: string
+          description: Sent as `kc_idp_hint` to start a sign-in through this provider in the `duebird-sso` realm.
       description: Client secret is write-only and never returned.
     SsoConfigUpdate:
+      oneOf:
+      - $ref: '#/components/schemas/SsoOidcUpdate'
+      - $ref: '#/components/schemas/SsoSamlUpdate'
+    SsoOidcUpdate:
       type: object
       required:
       - issuer
@@ -2967,17 +2949,51 @@ components:
       - clientSecret
       additionalProperties: false
       properties:
+        protocol:
+          type: string
+          const: oidc
         issuer:
           type: string
           format: uri
-          pattern: ^https://
+          pattern: ^https://[^?#]+$
+          maxLength: 500
         clientId:
           type: string
+          minLength: 1
           maxLength: 200
         clientSecret:
           type: string
+          minLength: 1
           maxLength: 500
           writeOnly: true
+        enforced:
+          type: boolean
+    SsoSamlUpdate:
+      type: object
+      required:
+      - protocol
+      - issuer
+      - signOnUrl
+      - certificate
+      additionalProperties: false
+      properties:
+        protocol:
+          type: string
+          const: saml
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The provider's entity ID.
+        signOnUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 500
+        certificate:
+          type: string
+          maxLength: 8000
+          description: The provider's signing certificate, PEM.
         enforced:
           type: boolean
     SsoDomain:
