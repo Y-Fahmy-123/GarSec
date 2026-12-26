@@ -239,12 +239,14 @@ export function createRepositories(query, { organizationId }) {
           [organizationId, id, lineItems.map((item) => item.description), lineItems.map((item) => item.quantity),
             lineItems.map((item) => item.unitAmount)]);
       },
-      // Null if it isn't allowed: any payment, whatever its state, rules it out
-      // (SC-INV-5.1). Lock the invoice first.
+      // Null if it isn't allowed: money that was received, even if it was given
+      // back since, rules it out (SC-INV-5.1). A payment that failed or never
+      // finished doesn't. Lock the invoice first.
       void: (id) => first(
         `UPDATE invoices i SET status = 'void', updated_at = now()
           WHERE i.organization_id = $1 AND i.id = $2 AND i.status IN ('draft', 'sent')
-            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = $1 AND p.invoice_id = i.id)
+            AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = $1 AND p.invoice_id = i.id
+                              AND p.status IN ('succeeded', 'refunded', 'partially_refunded'))
           RETURNING i.id`,
         [organizationId, id]),
     },

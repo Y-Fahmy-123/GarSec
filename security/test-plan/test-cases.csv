@@ -56,7 +56,7 @@ TC-INV-2.2,SC-INV-2.2,T-WRK-15,Medium,Integration,P4,"Name an organization `<b>P
 TC-INV-3.1,SC-INV-3.1,T-TEN-21,High,Integration,P4,"Send a sort value outside the list, and SQL in the search text",400; treated as plain text,Pass `sort` into the query
 TC-INV-3.2,SC-INV-3.2,T-TEN-17,Medium,Integration,P4,Request each `expand` value and compare with the public schema,No other fields,Return the whole user record
 TC-INV-4.1,SC-INV-4.1,T-TEN-18,High,Integration,P4,"Send bulk lists that contain another organization's ID first, in the middle and last, plus duplicates",`not_found` for each foreign ID in every position; those invoices are unchanged,Check only one ID of the list
-TC-INV-5.1,SC-INV-5.1,T-MON-28,High,Integration,P4,"Void an invoice with a full, a partial and a pending payment",409 each time,Check only the `paid` status
+TC-INV-5.1,SC-INV-5.1,T-MON-28,High,Integration,P4,"Void an invoice with a full, a partial and a refunded payment, then with a failed and a pending one",409 for the first three; the last two are voided,Check only the `paid` status
 TC-PAY-1.1,SC-PAY-1.1,T-MON-05,High,Integration,P4,Add amount and currency to the checkout request; compare the amount sent to the provider with the invoice,400; amounts are equal,Read the amount from the request
 TC-PAY-1.2,SC-PAY-1.2,"T-MON-01, T-MON-07, T-WRK-24",High,Integration,P4,"With a pay token, call every other operation","No access, and the response holds only `PayerInvoice` fields",Accept a pay token as a session
 TC-PAY-1.3,SC-PAY-1.3,T-MON-06,Medium,Integration,P4,Start two checkouts at once; pay both; pay while voiding,One open checkout; extra payments are held; the invoice is never both paid and void,Remove the lock
