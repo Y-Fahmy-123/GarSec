@@ -6,7 +6,7 @@
   "registrationEmailAsUsername": true,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
-  "resetPasswordAllowed": false,
+  "resetPasswordAllowed": true,
   "verifyEmail": true,
   "smtpServer": {
     "host": "${SMTP_HOST}",
@@ -27,6 +27,323 @@
   "waitIncrementSeconds": 60,
   "maxFailureWaitSeconds": 900,
   "maxDeltaTimeSeconds": 3600,
+  "attributes": {
+    "acr.loa.map": "{\"password\":1,\"mfa\":2}",
+    "actionTokenGeneratedByUserLifespan.reset-credentials": "900"
+  },
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "en"
+  ],
+  "defaultLocale": "en",
+  "localizationTexts": {
+    "en": {
+      "doForgotPassword": "Email me a sign-in link",
+      "emailForgotTitle": "Sign in with an email link",
+      "emailInstruction": "Enter your email address. If it has a Duebird account, we''ll send it a link that signs you in.",
+      "emailSentMessage": "If this address has an account, a sign-in link is on its way.",
+      "socialEmailNotVerified": "This account''s email address isn''t verified. Verify it with the provider, then try again."
+    }
+  },
+  "browserFlow": "duebird-browser",
+  "resetCredentialsFlow": "duebird-magic-link",
+  "firstBrokerLoginFlow": "duebird-social-first",
+  "authenticationFlows": [
+    {
+      "alias": "duebird-browser",
+      "description": "An open session, a social provider, or the sign-in form",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "authenticator": "identity-provider-redirector",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "authenticatorFlow": false
+        },
+        {
+          "flowAlias": "duebird-browser-forms",
+          "requirement": "ALTERNATIVE",
+          "priority": 30,
+          "authenticatorFlow": true
+        }
+      ]
+    },
+    {
+      "alias": "duebird-browser-forms",
+      "description": "Password, then a code if needed",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "flowAlias": "duebird-password",
+          "requirement": "CONDITIONAL",
+          "priority": 10,
+          "authenticatorFlow": true
+        },
+        {
+          "flowAlias": "duebird-browser-mfa",
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "authenticatorFlow": true
+        }
+      ]
+    },
+    {
+      "alias": "duebird-password",
+      "description": "Level 1. Asked again before every level 2 check",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "duebird-level-password"
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "duebird-browser-mfa",
+      "description": "Level 2 after the sign-in form: a one-time code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "duebird-mfa-condition",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "duebird-level-mfa-browser"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "duebird-link-mfa",
+      "description": "Level 2 after the emailed link: a one-time code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "duebird-mfa-condition",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "duebird-level-mfa-link"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "duebird-social-mfa",
+      "description": "Level 2 after the social sign-in: a one-time code",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "duebird-mfa-condition",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "duebird-level-mfa-social"
+        },
+        {
+          "authenticator": "auth-otp-form",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "duebird-magic-link",
+      "description": "Sign in with an emailed link. Doesn't set a password",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "reset-credentials-choose-user",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "authenticator": "duebird-magic-link",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        },
+        {
+          "flowAlias": "duebird-link-mfa",
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "authenticatorFlow": true
+        }
+      ]
+    },
+    {
+      "alias": "duebird-social-first",
+      "description": "First social sign-in: only with an email the provider has verified",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "duebird-verified-email",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "flowAlias": "duebird-social-account",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": true
+        }
+      ]
+    },
+    {
+      "alias": "duebird-social-account",
+      "description": "A new account, or the one with that verified email",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "idp-create-user-if-unique",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "authenticator": "idp-auto-link",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "authenticatorFlow": false
+        }
+      ]
+    },
+    {
+      "alias": "duebird-social-after",
+      "description": "After every social sign-in",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "allow-access-authenticator",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "flowAlias": "duebird-social-mfa",
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "authenticatorFlow": true
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "duebird-level-password",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "0"
+      }
+    },
+    {
+      "alias": "duebird-level-mfa-browser",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    },
+    {
+      "alias": "duebird-level-mfa-link",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    },
+    {
+      "alias": "duebird-level-mfa-social",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "0"
+      }
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "google",
+      "displayName": "Google",
+      "providerId": "google",
+      "enabled": "${GOOGLE_LOGIN_ENABLED:false}",
+      "trustEmail": true,
+      "storeToken": false,
+      "addReadTokenRoleOnCreate": false,
+      "linkOnly": false,
+      "firstBrokerLoginFlowAlias": "duebird-social-first",
+      "postBrokerLoginFlowAlias": "duebird-social-after",
+      "config": {
+        "clientId": "${GOOGLE_CLIENT_ID:not-configured}",
+        "clientSecret": "${GOOGLE_CLIENT_SECRET:not-configured}",
+        "syncMode": "IMPORT",
+        "defaultScope": "openid email profile"
+      }
+    },
+    {
+      "alias": "github",
+      "displayName": "GitHub",
+      "providerId": "github",
+      "enabled": "${GITHUB_LOGIN_ENABLED:false}",
+      "trustEmail": true,
+      "storeToken": false,
+      "addReadTokenRoleOnCreate": false,
+      "linkOnly": false,
+      "firstBrokerLoginFlowAlias": "duebird-social-first",
+      "postBrokerLoginFlowAlias": "duebird-social-after",
+      "config": {
+        "clientId": "${GITHUB_CLIENT_ID:not-configured}",
+        "clientSecret": "${GITHUB_CLIENT_SECRET:not-configured}",
+        "syncMode": "IMPORT",
+        "defaultScope": "user:email"
+      }
+    }
+  ],
   "clients": [
     {
       "clientId": "duebird-spa",
