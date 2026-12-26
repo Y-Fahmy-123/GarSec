@@ -15,12 +15,60 @@ spec:
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Migrations run before the new version starts. Only this container gets
+        # the table owner's password; the API connects as duebird_api.
+        - name: migrate
+          image: {{ include "duebird.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "src/db/migrate.js"]
+          env:
+            - name: MIGRATION_DATABASE_URL
+              value: {{ printf "postgres://duebird_migrator@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
+            - name: MIGRATION_DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: duebird-app, key: db-migrator-password } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml .Values.resources | nindent 12 }}
       containers:
         - name: web
           image: {{ include "duebird.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.port }}
+          env:
+            - name: DUEBIRD_ENV
+              value: {{ include "duebird.env" . | quote }}
+            - name: DUEBIRD_VERSION
+              value: {{ .Values.image.digest | quote }}
+            - name: PORT
+              value: {{ .Values.service.port | quote }}
+            - name: DATABASE_URL
+              value: {{ printf "postgres://duebird_api@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
+            - name: DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: duebird-app, key: db-password } }
+            - name: KEYCLOAK_URL
+              value: {{ .Values.keycloak.url | quote }}
+            {{- with .Values.keycloak.issuer }}
+            - name: KEYCLOAK_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: KEYCLOAK_AUDIENCE
+              value: {{ .Values.keycloak.audience | quote }}
+            - name: KEYCLOAK_CLIENT_ID
+              value: {{ .Values.keycloak.clientId | quote }}
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: duebird-app, key: keycloak-client-secret } }
+            - name: KEYCLOAK_ADMIN_CLIENT_ID
+              value: {{ .Values.keycloak.adminClientId | quote }}
+            - name: KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: duebird-app, key: keycloak-admin-client-secret } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.service.port }} }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

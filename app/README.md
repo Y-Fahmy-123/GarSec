@@ -5,8 +5,33 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). Right now: `/healthz` and `/` (reports the running build).
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus the first slice: `POST /v1/organizations`, `POST /v1/auth/login` and `GET /v1/me`.
+- `compose.yaml` — the API with a real PostgreSQL and Keycloak, for local use and `make e2e`.
 - `Makefile` — `make install|test|image SERVICE=api`. CI runs these, so you run what CI runs.
+
+## Paved roads
+
+Every feature uses these. `make test` fails if code goes around them.
+
+| Need | Use | Rule |
+|---|---|---|
+| Read or write data | `database.withOrganization(req.caller, …)` in `src/db/` | Repositories exist only inside an organization. Row-level security is the second layer |
+| Change the schema | A new numbered file in `src/db/migrations/` | A tenant table needs row-level security and a policy |
+| Call another service | `createSafeClient` in `src/http/` | Listed origins only, no redirects. `internal: true` is for Duebird's own services only |
+| Know who is calling | `authenticate` in `src/auth/`, then `req.caller` | Never take the organization from the request |
+| Validate a body | `validateBody` in `src/contract.js` | The schema must match `api/openapi.yaml` |
+
+## Try it
+
+```bash
+cp .env.example .env     # fill in random values
+docker compose up -d --build --wait api
+curl -i localhost:8080/v1/organizations -H 'content-type: application/json' \
+  -d '{"organizationName":"Nile Design","email":"owner@nile.test","displayName":"Nile Owner","password":"<12+ characters>"}'
+curl localhost:8080/v1/auth/login -H 'content-type: application/json' \
+  -d '{"email":"owner@nile.test","password":"<the same>"}'
+curl localhost:8080/v1/me -H "authorization: Bearer <access_token>"
+```
 
 ## Branches
 

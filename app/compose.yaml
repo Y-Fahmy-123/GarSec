@@ -1,0 +1,72 @@
+# The API with a real PostgreSQL and Keycloak, for local development and
+# `make e2e`. Data is thrown away with the containers.
+#
+#   cp .env.example .env    # then fill it in once
+#   docker compose up -d --build --wait
+name: duebird-app
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: duebird
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?set DB_MIGRATOR_PASSWORD in .env}
+    volumes:
+      - ../infra/db/roles.sql:/docker-entrypoint-initdb.d/roles.sql:ro
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      # Over TCP: the setup phase listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-d", "duebird"]
+      interval: 2s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?set KEYCLOAK_CLIENT_SECRET in .env}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET in .env}
+    volumes:
+      - ../infra/keycloak/duebird-realm.json:/opt/keycloak/data/import/duebird-realm.json:ro
+    healthcheck:
+      # The image has no curl.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 3s
+      retries: 60
+
+  migrate:
+    build: services/api
+    command: ["node", "src/db/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://duebird_migrator@postgres:5432/duebird
+      MIGRATION_DATABASE_PASSWORD: ${DB_MIGRATOR_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: services/api
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      DATABASE_URL: postgres://duebird_api@postgres:5432/duebird
+      DATABASE_PASSWORD: ${DB_PASSWORD}
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: duebird
+      KEYCLOAK_AUDIENCE: duebird-api
+      KEYCLOAK_CLIENT_ID: duebird-login
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET}
+      KEYCLOAK_ADMIN_CLIENT_ID: duebird-provisioner
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      keycloak: { condition: service_healthy }

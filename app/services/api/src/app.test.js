@@ -1,7 +1,9 @@
 // Foundation smoke tests. S1 adds the security unit tests from the P2 test plan.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { app } from "./index.js";
+import { createApp } from "./app.js";
+
+const app = createApp();
 
 function start() {
   return new Promise((resolve) => {
