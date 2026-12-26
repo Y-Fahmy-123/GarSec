@@ -45,6 +45,9 @@ jobs:
               --helm-values "/deploy/duebird-data/values-$env.yaml" \
               --helm-set image.repository=example.invalid/duebird \
               --helm-set "keycloak.image=example.invalid/keycloak@$DIGEST" \
+              --helm-set "paymentProvider.image=example.invalid/payment-provider@$DIGEST" \
+              --helm-set worker.image.repository=example.invalid/worker \
+              --helm-set "worker.image.digest=$DIGEST" \
               --helm-set "image.digest=$DIGEST"
           done
           scan infra infra

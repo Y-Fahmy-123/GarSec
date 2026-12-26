@@ -20,7 +20,7 @@ jobs:
         run: |
           log=$(mktemp)
           cid=$(docker create "$IMAGE" \
-            semgrep scan --config=p/default --metrics=off --disable-version-check --error /app)
+            semgrep scan --verbose --config=p/default --config=p/javascript --config=p/python --metrics=off --disable-version-check --error /app)
           docker cp app "$cid:/app"
           status=0
           docker start -a "$cid" > "$log" 2>&1 || status=$?
@@ -31,3 +31,7 @@ jobs:
           elif [ "$status" -ne 0 ]; then
             echo "::warning::SAST scan is INCOMPLETE: Semgrep exited $status (registry unreachable?)"
           fi
+          # Both languages, or it isn't a scan of the app: the API is JavaScript, the worker Python.
+          for language in js python; do
+            grep -Eq "^ *$language +[1-9][0-9]* +[1-9][0-9]*" "$log" || echo "::warning::SAST scan is INCOMPLETE: no $language files were scanned"
+          done

@@ -22,7 +22,6 @@ jobs:
           docker cp app "$cid:/app"
           status=0
           docker start -a "$cid" > "$log" 2>&1 || status=$?
-          docker rm -f "$cid" >/dev/null
           cat "$log"
           if grep -q "Need to update DB\|failed to download" "$log"; then
             echo "::warning::dependency scan is INCOMPLETE: Trivy could not fetch its DB"
@@ -31,3 +30,8 @@ jobs:
           elif [ "$status" -ne 0 ]; then
             echo "::warning::dependency scan is INCOMPLETE: Trivy exited $status"
           fi
+          # Every service's lock file must have been read. Trivy says nothing about one it skipped.
+          docker rm -f "$cid" >/dev/null
+          for kind in npm pip; do
+            grep -q "\[$kind\] Detecting vulnerabilities" "$log" || echo "::warning::dependency scan is INCOMPLETE: no $kind packages were scanned"
+          done

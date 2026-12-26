@@ -14,6 +14,12 @@ on:
       keycloak-digest:
         description: "Keycloak image digest to release (sha256:...), already live in staging"
         required: true
+      worker-digest:
+        description: "Worker image digest to release (sha256:...), already live in staging"
+        required: true
+      payment-provider-digest:
+        description: "Mock payment provider image digest to release (sha256:...), already live in staging"
+        required: true
 
 jobs:
   deploy:
@@ -24,7 +30,7 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: refuse a tag, demand a digest (T-CICD-13)
         run: |
-          for digest in "$DIGEST" "$KEYCLOAK_DIGEST"; do
+          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
             case "$digest" in
               sha256:*) echo "digest ok" ;;
               *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
@@ -34,6 +40,8 @@ jobs:
         env:
           DIGEST: ${{ inputs.digest }}
           KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
+          WORKER_DIGEST: ${{ inputs.worker-digest }}
+          PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
       - name: deploy to production by digest
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_PROD }}
@@ -43,6 +51,8 @@ jobs:
           REGISTRY: ${{ vars.REGISTRY }}
           DIGEST: ${{ inputs.digest }}
           KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
+          WORKER_DIGEST: ${{ inputs.worker-digest }}
+          PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
           # The datastores and Keycloak first: the API's migrations run before anything
@@ -50,11 +60,14 @@ jobs:
           helm upgrade --install duebird-data deploy/duebird-data \
             -f deploy/duebird-data/values-prod.yaml \
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
+            --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-prod.yaml \
             --set image.repository="$REGISTRY/duebird/api" \
             --set image.digest="$DIGEST" \
+            --set worker.image.repository="$REGISTRY/duebird/worker" \
+            --set worker.image.digest="$WORKER_DIGEST" \
             --set-string environment=prod \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig
