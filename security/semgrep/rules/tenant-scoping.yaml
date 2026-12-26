@@ -1,0 +1,98 @@
+# Paved road: every query is tenant-scoped (ADR-002). Row-level security is the
+# second layer, not a reason to leave the organization out of the first.
+rules:
+  - id: sql-without-organization
+    languages: [javascript, typescript, python]
+    severity: WARNING
+    message: >-
+      SQL in the repository layer that never mentions org_id. Scope it to the
+      organization. If the table really has no single owner (ADR-002 lists
+      them), say so in a nosemgrep comment.
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      paved-road: every query is tenant-scoped (app/CLAUDE.md rule 2)
+    paths:
+      include:
+        - "**/src/db/**"
+      exclude:
+        - "**/migrations/**"
+        - "**/test/**"
+        - "**/tests/**"
+        - "*.test.*"
+        - "test_*.py"
+    # A string that starts as a statement on a table and reaches its closing
+    # quote without org_id. `SELECT ... FROM some_function(` is skipped: that is
+    # how the narrow pre-tenant lookups are called.
+    pattern-regex: >-
+      (?xi)
+      (?:
+        ` \s* (?= select\s[^`]*?\sfrom\s+(?![\w.]+\s*\() | insert\s+into\s | update\s+[^\s`]+\s+set\s | delete\s+from\s )
+          (?: (?! \borg(?:anization)?_id\b ) [^`] )* `
+        |
+        """ \s* (?= select\s(?:(?!""")[\s\S])*?\sfrom\s+(?![\w.]+\s*\() | insert\s+into\s | update\s+[^\s"]+\s+set\s | delete\s+from\s )
+          (?: (?! \borg(?:anization)?_id\b | """ ) [\s\S] )* """
+        |
+        (?<!") " (?!") \s* (?= select\s[^"\n]*?\sfrom\s+(?![\w.]+\s*\() | insert\s+into\s | update\s+[^\s"]+\s+set\s | delete\s+from\s )
+          (?: (?! \borg(?:anization)?_id\b ) [^"\n] )* "
+        |
+        (?<!') ' (?!') \s* (?= select\s[^'\n]*?\sfrom\s+(?![\w.]+\s*\() | insert\s+into\s | update\s+[^\s']+\s+set\s | delete\s+from\s )
+          (?: (?! \borg(?:anization)?_id\b ) [^'\n] )* '
+      )
+
+  - id: lookup-by-id-without-organization-js
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Lookup by ID alone. There is no "get by id" that isn't also "within this
+      organization": call it inside the organization scope, or pass the
+      organization too (ADR-002).
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      paved-road: every query is tenant-scoped (app/CLAUDE.md rule 2)
+    paths: &app-code
+      exclude:
+        - "**/src/db/**"
+        - "**/test/**"
+        - "**/tests/**"
+        - "*.test.*"
+        - "test_*.py"
+    patterns:
+      - pattern: $REPO.$METHOD($ID)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(find|get|load|fetch|update|delete|remove)(One)?ById$
+      # withOrganization(...), forTenant(...) and similar open the scope.
+      - pattern-not-inside:
+          patterns:
+            - pattern: $SCOPE(...)
+            - metavariable-regex:
+                metavariable: $SCOPE
+                regex: ^(.*\.)?(with|for|in)(Organization|Org|Tenant)$
+
+  - id: lookup-by-id-without-organization-python
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Lookup by ID alone. There is no "get by id" that isn't also "within this
+      organization": call it inside the organization scope, or pass the
+      organization too (ADR-002).
+    metadata:
+      category: security
+      cwe: "CWE-639: Authorization Bypass Through User-Controlled Key"
+      paved-road: every query is tenant-scoped (app/CLAUDE.md rule 2)
+    paths: *app-code
+    patterns:
+      - pattern: $REPO.$METHOD($ID)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(find|get|load|fetch|update|delete|remove)(_one)?_by_id$
+      - pattern-not-inside:
+          patterns:
+            - pattern: |
+                with $SCOPE(...) as $R:
+                    ...
+            - metavariable-regex:
+                metavariable: $SCOPE
+                regex: ^(.*\.)?(with|for|in)?_?(organization|org|tenant)(_scope)?$

@@ -1,0 +1,35 @@
+# Paved-road rules (WARN-ONLY): our own Semgrep rules for app/CLAUDE.md. Reports
+# code that goes around the safe HTTP client, the repository layer, the
+# authorization middleware or tenant scoping. Does not block yet.
+name: paved-road
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  semgrep:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: semgrep paved-road rules (warn-only)
+        env:
+          IMAGE: semgrep/semgrep@sha256:7b625711ba9b6d1a543e308967b18c01b59932490a5536a06422666474bf6ee4  # 1.90.0
+        run: |
+          # Files are copied in, not mounted: the runner's Docker daemon is a
+          # sidecar, so a path in this job may not exist there.
+          cid=$(docker create --network none "$IMAGE" \
+            semgrep scan --config=/rules --metrics=off --disable-version-check /app)
+          trap 'docker rm -f "$cid" >/dev/null' EXIT
+          docker cp security/semgrep/rules "$cid:/rules"
+          docker cp app "$cid:/app"
+          log=$(mktemp)
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          cat "$log"
+          # No --error: with it, a broken rule and an ordinary finding can share
+          # exit code 1, and a broken rule must not look like a normal result.
+          if [ "$status" -ne 0 ] || ! grep -Eq 'Ran [1-9][0-9]* rules? on [1-9][0-9]* files?' "$log"; then
+            echo "::warning::Paved-road scan is INCOMPLETE (Semgrep exited $status): see the log"
+          fi
+          if grep -Eq 'files?: [1-9][0-9]* findings?' "$log"; then
+            echo "::warning::Code goes around a paved road (warn-only for now)"
+          fi
