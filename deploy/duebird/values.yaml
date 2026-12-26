@@ -14,6 +14,21 @@ image:
 service:
   port: 8080
 
+# Services in the same namespace. Passwords come from the `duebird-app` secret
+# (infra/secrets/make-secrets.sh), never from a values file.
+database:
+  host: postgres
+  port: 5432
+  name: duebird
+
+keycloak:
+  url: http://keycloak:8080
+  issuer: ""             # set to the public realm URL once Keycloak has a public hostname
+  realm: duebird
+  audience: duebird-api
+  clientId: duebird-login
+  adminClientId: duebird-provisioner
+
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits:   { cpu: 500m, memory: 256Mi }

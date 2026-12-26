@@ -4,7 +4,7 @@
 SERVICE ?= api
 SVC_DIR := services/$(SERVICE)
 
-.PHONY: install lint test build image
+.PHONY: install lint test e2e build image
 install:
 	cd $(SVC_DIR) && npm ci
 
@@ -13,6 +13,11 @@ lint:
 
 test:
 	cd $(SVC_DIR) && npm test
+
+# The slice against real PostgreSQL and Keycloak. Needs Docker and app/.env.
+e2e:
+	docker compose up -d --build --wait api
+	cd $(SVC_DIR) && npm run test:e2e
 
 # Build the image. REGISTRY and TAG are set by the pipeline.
 image:
