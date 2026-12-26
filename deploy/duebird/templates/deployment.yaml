@@ -12,6 +12,12 @@ spec:
     metadata:
       labels: { app: duebird-web }
     spec:
+      # The API pod faces user input, so it is the likeliest to be compromised.
+      # NetworkPolicy cannot block egress to the API server (it runs on the node's
+      # host network), so the reliable control is to deny the pod a token at all.
+      # The default ServiceAccount has no RBAC, but an unused token is still a
+      # credential an attacker could replay; keep it off the pod entirely.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
