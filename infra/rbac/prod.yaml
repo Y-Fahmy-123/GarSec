@@ -17,6 +17,10 @@ rules:
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "replicasets"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # The migration job, which Helm replaces on every deploy.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
   - apiGroups: [""]
     resources: ["services", "configmaps", "pods", "persistentvolumeclaims"]
     verbs: ["get", "list", "watch", "create", "update", "patch"]

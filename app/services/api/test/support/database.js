@@ -24,9 +24,9 @@ function createTestPool(db) {
 }
 
 // The deployed role definitions themselves, with psql's variables filled in, so
-// a change to roles.sql is tested here too.
+// a change to them is tested here too.
 async function rolesSql() {
-  const sql = await readFile(new URL("../../../../../infra/db/roles.sql", import.meta.url), "utf8");
+  const sql = await readFile(new URL("../../../../../deploy/duebird-data/files/10-duebird-roles.sql", import.meta.url), "utf8");
   return sql.replace(/^\\getenv.*$/gm, "").replaceAll(/:'\w+'/g, "'test'").replaceAll(":DBNAME", "postgres");
 }
 

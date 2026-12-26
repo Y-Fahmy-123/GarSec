@@ -28,9 +28,17 @@ jobs:
       - name: deploy to production by digest
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_PROD }}
+          # Helm keeps release records in secrets by default, and the deployer
+          # account may not read secrets. The records hold no secret values.
+          HELM_DRIVER: configmap
           REGISTRY: ${{ vars.REGISTRY }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
+          # The datastores and Keycloak first: the API's migrations run before anything
+          # else in its own release, so the database must already be up.
+          helm upgrade --install duebird-data deploy/duebird-data \
+            -f deploy/duebird-data/values-prod.yaml \
+            --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-prod.yaml \
             --set image.repository="$REGISTRY/duebird/api" \

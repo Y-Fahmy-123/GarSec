@@ -7,20 +7,23 @@ Duebird's secrets — the database and Redis passwords, Keycloak's, the vendor k
 ```bash
 # staging
 SIGNING_KEY="$(openssl rand -base64 48)" \
-DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... REDIS_PASSWORD=... \
+POSTGRES_PASSWORD=... DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... \
+KEYCLOAK_DB_PASSWORD=... REDIS_PASSWORD=... \
 KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
   ./make-secrets.sh duebird-staging
 ```
 
 | Key in `duebird-app` | Who uses it |
 |---|---|
+| `postgres-password` | PostgreSQL's own administrator, at first start. No other service receives it |
 | `db-password` | The API, as `duebird_api` (row-level security applies) |
-| `db-migrator-password` | The migration init container only, as `duebird_migrator` |
-| `redis-password` | The API, as `duebird_api` on `redis-sessions` (rate limits) |
+| `db-migrator-password` | The migration job only, as `duebird_migrator` |
+| `redis-password` | The API, as `duebird_api` on `redis-sessions` (rate limits), and Redis itself |
 | `keycloak-admin-client-secret` | The API, to create users in the `duebird` realm (client `duebird-provisioner`) |
+| `keycloak-db-password` | Keycloak, for its own database |
 | `keycloak-admin-password` | Keycloak's own administrator. The API never receives it |
 
-The database roles come from [`../db/roles.sql`](../db/roles.sql) and the realm from [`../keycloak/duebird-realm.json`](../keycloak/duebird-realm.json), which reads the client secret and mail settings from Keycloak's environment.
+The database roles and the realm are in [`deploy/duebird-data/files/`](../../deploy/duebird-data/files/). Both read these values from the environment, **on first start only**: to change one later, change it in PostgreSQL or Keycloak as well. Redis reads its password at every start.
 
 ## What this is, and isn't (T-IDN-18)
 

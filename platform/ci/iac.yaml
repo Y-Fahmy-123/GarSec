@@ -1,4 +1,4 @@
-# Infrastructure-as-code scanning (WARN-ONLY): Trivy checks the Helm chart in
+# Infrastructure-as-code scanning (WARN-ONLY): Trivy checks the Helm charts in
 # deploy/ and the manifests in infra/ for insecure settings. Does not block yet.
 name: iac
 on: [push, pull_request]
@@ -40,8 +40,9 @@ jobs:
             fi
           }
           for env in staging prod; do
-            scan "chart ($env)" deploy \
+            scan "charts ($env)" deploy \
               --helm-values "/deploy/duebird/values-$env.yaml" \
+              --helm-values "/deploy/duebird-data/values-$env.yaml" \
               --helm-set image.repository=example.invalid/duebird \
               --helm-set "image.digest=$DIGEST"
           done

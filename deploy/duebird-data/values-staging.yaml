@@ -1,0 +1,4 @@
+environment: staging
+keycloak:
+  publicUrl: https://auth.staging.duebird.test
+  appUrl: https://app.staging.duebird.test

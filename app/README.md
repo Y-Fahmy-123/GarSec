@@ -33,7 +33,7 @@ curl -i localhost:8080/v1/organizations -H 'content-type: application/json' \
 
 The verification email arrives in Mailpit at <http://localhost:8025>. The account can't sign in until its link is used.
 
-People sign in at Keycloak through the authorization code flow, never through the API. The web app that does this comes later, and will need its own client in the realm with an audience mapper for `duebird-api`. Until then, `make e2e` goes through the whole flow with a client it creates and removes.
+People sign in at Keycloak through the authorization code flow, never through the API. The web app that does this comes later; its client, `duebird-spa`, is already in the realm. Until then, `make e2e` goes through the whole flow with a client it creates and removes.
 
 ## Branches
 
