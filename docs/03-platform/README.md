@@ -22,7 +22,7 @@ Before the first feature, the team needs somewhere to commit, build and deploy. 
 |---|---|---|
 | 009-F2 | Egress proxy for outbound requests | 4 |
 | T-IDN-23 | Keycloak's own database and database role | 4 |
-| T-IDN-18, DT-09 | Somewhere safe for the signing key and other secrets | 3, 4 |
+| T-IDN-18, DT-09 | Somewhere safe for the signing key and other secrets | 4 — **store built** ([infra/secrets](../../infra/secrets/README.md)); a real secret manager is still a pre-multi-host item |
 | T-TEN-27 | Encrypted backups | 4 |
 | T-WRK-13, ADR-006 | A small renderer image of our own, with its seccomp profile | 5 |
 | Spike 2 | Flower with the Redis access rules, and remote control off | 4 |

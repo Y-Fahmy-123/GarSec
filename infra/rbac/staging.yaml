@@ -1,0 +1,44 @@
+# The deploy runner uses the deployer SA for duebird-staging. It can manage workloads
+# in its OWN namespace and nothing else: no cluster-admin, no other namespace.
+# This backs the design's "no workload runs with cluster-admin" and keeps the
+# staging deployer from touching prod (and vice versa).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deployer
+  namespace: duebird-staging
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: duebird-staging
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps", "pods", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    # Create and update secrets, but NOT read them back out (no get/list):
+    # the deployer writes secrets from CI, it doesn't exfiltrate existing ones.
+    verbs: ["create", "update", "patch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deployer
+  namespace: duebird-staging
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: duebird-staging
+roleRef:
+  kind: Role
+  name: deployer
+  apiGroup: rbac.authorization.k8s.io

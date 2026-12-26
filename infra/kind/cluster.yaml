@@ -1,0 +1,18 @@
+# Duebird's local cluster: one node, two namespaces (staging, prod).
+# See ADR-010. Default CNI is kindnet. Whether kindnet enforces NetworkPolicy
+# depends on its version and your kernel, so setup does NOT trust it: the
+# policy self-check (../policy-check/) proves enforcement and STOPS setup if a
+# blocked connection gets through. If it fails on your machine, switch to the
+# Calico variant (cluster-calico.yaml).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: duebird
+nodes:
+  - role: control-plane
+    # Everything runs on one node on a 16 GB laptop.
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            max-pods: "110"

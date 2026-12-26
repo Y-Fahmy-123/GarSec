@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Create Duebird's secrets in a namespace from the environment. Values never
+# touch disk or git. Run once per namespace.
+set -euo pipefail
+NS="${1:?usage: make-secrets.sh <namespace>}"
+KUBECTL="${KUBECTL:-kubectl}"
+: "${DB_PASSWORD:?set DB_PASSWORD}"
+: "${REDIS_PASSWORD:?set REDIS_PASSWORD}"
+: "${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}"
+# Generate a signing key if one isn't supplied.
+SIGNING_KEY="${SIGNING_KEY:-$(openssl rand -base64 48)}"
+
+# --dry-run | apply so re-running updates rather than erroring.
+$KUBECTL create secret generic duebird-app -n "$NS" \
+  --from-literal=db-password="$DB_PASSWORD" \
+  --from-literal=redis-password="$REDIS_PASSWORD" \
+  --from-literal=keycloak-admin-password="$KEYCLOAK_ADMIN_PASSWORD" \
+  --from-literal=signing-key="$SIGNING_KEY" \
+  --dry-run=client -o yaml | $KUBECTL apply -f -
+echo "secrets created in $NS (values came from the environment, not from git)"
