@@ -42,8 +42,9 @@ In the training environment each vendor is a mock service in `thirdparty/`, whic
 ## SMS provider
 
 - **Data sent:** the customer's phone number and the reminder text, which includes the amount due and the pay link.
-- **Trusted from replies:** delivery status only, used for display.
-- **Requirements created:** the per-organization daily SMS limit (see `sensitive-flows.md`); pay links in SMS expire when the invoice is paid or voided.
+- **Trusted from replies:** delivery status only: whether the provider took our own message, and later whether it ever got it. An answer that breaks the schema counts as no answer.
+- **Requirements created:** the per-organization daily SMS limit (see `sensitive-flows.md`); pay links in SMS expire when the invoice is paid or voided. Each message has a link of its own.
+- **Needed from a real provider:** it honours an idempotency key, and can say whether it got a message. Without that, a lost answer means sending twice or not at all.
 
 ## Email (SMTP relay)
 

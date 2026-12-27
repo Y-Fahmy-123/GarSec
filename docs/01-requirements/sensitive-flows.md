@@ -42,6 +42,8 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 
 **Built so far (sprint 5):** for refunds, 20 a day and 5 with API tokens; for credit notes, 50 a day. A day is the last 24 hours. The owners get an email when the last allowed one is used, and every refusal raises an alert. **The 50% of revenue limit isn't built.** Taken literally, it stops an organization with one recent payment from refunding it in full. The product manager needs to decide what applies to small organizations first.
 
+**Added in sprint 6:** 200 text messages in 24 hours for each organization, whether a person or the schedule sends them. A request that doesn't fit in what is left sends nothing, and email still works. Support gets an alert at 160 and at every refusal. Two numbers that this document didn't have: **300 manual reminders an hour** (`costly`), so the daily limit stays reachable at month-end, and extra recipients count towards the 20 addresses a new organization may write to in a day (SC-INV-2.2, as RA-006 assumes). Uploads are limited to 10 an hour (`expensive`).
+
 ## Rules that apply to every flow
 
 - Limits are enforced on the server and checked inside the same transaction as the action they limit, so parallel requests can't slip past them.

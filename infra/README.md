@@ -17,7 +17,7 @@ Duebird's local Kubernetes cluster and its security baseline, built to [platform
 | `kind/cluster.yaml` | The cluster, default CNI (kindnet) |
 | `kind/cluster-calico.yaml` | Same cluster with the default CNI off, for Calico |
 | `namespaces.yaml` | `duebird-staging`, `duebird-prod` |
-| `policies/` | Per namespace: deny-all, then allow DNS, same-namespace traffic, and public HTTPS for the API and Keycloak |
+| `policies/` | Per namespace: deny-all, then allow DNS, same-namespace traffic, and public HTTPS for the API, the workers and Keycloak. The renderer and the mock SMS provider answer `worker-general` only, and reach nothing |
 | `rbac/` | A `deployer` service account per namespace, scoped to that namespace |
 | `secrets/` | How the signing key and other secrets are created, from your environment |
 | `policy-check/check.sh` | The ADR-010 gate (below) |
