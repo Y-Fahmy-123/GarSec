@@ -1,0 +1,47 @@
+{{- if .Values.taxProvider.enabled -}}
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+# The mock tax provider: see values.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: tax-provider
+  namespace: {{ $ns }}
+  labels: { app: tax-provider }
+spec:
+  selector: { app: tax-provider }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tax-provider
+  namespace: {{ $ns }}
+  labels: { app: tax-provider }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: tax-provider }
+  template:
+    metadata:
+      labels: { app: tax-provider }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: tax-provider
+          image: {{ include "duebird-data.image" .Values.taxProvider.image }}
+          env:
+            {{- include "duebird-data.secretEnv" (list "API_KEY" "tax-provider-key") | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.taxProvider.resources | nindent 12 }}
+{{- end }}

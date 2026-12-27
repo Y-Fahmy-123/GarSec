@@ -5,6 +5,7 @@ import { createAuth } from "./auth/middleware.js";
 import { createValidator, refuseBody, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
+import { createDocuments } from "./files/documents.js";
 import { OutboundError } from "./http/safe-client.js";
 import { createInvoices } from "./invoices/invoices.js";
 import { createSending } from "./invoices/sending.js";
@@ -21,7 +22,7 @@ const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
-  database, paymentEvents, webhookSecrets, provider, jobs, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
+  database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
   decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
@@ -43,7 +44,8 @@ export function createApp({
   const signup = createSignup({ database, keycloak, mailer, log });
   const members = createMembers({ database, keycloak, mailer, notifyOwners, log });
   const customers = createCustomers({ database, log });
-  const payPage = createPayPage({ database, provider, log });
+  const documents = createDocuments({ database, files, jobs, log });
+  const payPage = createPayPage({ database, provider, documents, log });
   const invoices = createInvoices({ database, payPage, log, taxRate });
   const sending = createSending({ database, jobs, log });
   const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
@@ -92,9 +94,16 @@ export function createApp({
   app.get("/v1/me", ...signedIn, handle(async (req, res) => res.json(members.describe(req.caller))));
 
   app.get("/v1/orgs/:orgId", ...inOrganization("getOrg"), handle(async (req, res) => {
-    const { publicId, name, createdAt } = await database.withOrganization(req.membership, ({ organization }) => organization.get());
-    res.json({ id: publicId, name, createdAt });
+    const organization = await database.withOrganization(req.membership, (repositories) => repositories.organization.get());
+    const { publicId, name, createdAt } = organization;
+    res.json({ id: publicId, name, logoUrl: documents.logoLink(organization), createdAt });
   }));
+  // Whatever the Content-Type says: the bytes decide (SC-ATT-1.1).
+  app.put("/v1/orgs/:orgId/logo", ...inOrganization("uploadLogo"), express.raw({ type: () => true, limit: "1mb", inflate: false }),
+    handle(async (req, res) => {
+      await documents.uploadLogo({ membership: req.membership, bytes: req.body, actor: actor(req) }, req.id);
+      res.status(204).end();
+    }));
 
   app.get("/v1/orgs/:orgId/members", ...inOrganization("listMembers"), handle(async (req, res) => {
     res.json(await members.list(req));
@@ -175,12 +184,21 @@ export function createApp({
     res.status(202).json(await invoices.get({ membership, invoiceId }));
   }));
 
+  // A link that works for 5 minutes, or "ask again shortly" while the PDF is made.
+  function sendPdf(res, link) {
+    res.set("referrer-policy", "no-referrer"); // a payer's address holds their token
+    if (link) return res.set("location", link).status(302).end();
+    return res.set("retry-after", "2").status(202).end();
+  }
+  app.get("/v1/orgs/:orgId/invoices/:invoiceId/pdf", ...inOrganization("getInvoicePdf"), handle(async (req, res) => {
+    sendPdf(res, await documents.invoicePdf({ membership: req.membership, invoiceId: req.params.invoiceId }, req.id));
+  }));
+
   // For payers, who have a link and no account (PAY-1).
   const payer = [limit("public-auth"), validateQuery(), refuseBody];
   app.get("/v1/pay/:payToken", ...payer, handle(async (req, res) => res.json(await payPage.view(req.params.payToken))));
   app.post("/v1/pay/:payToken/checkout", ...payer, handle(async (req, res) => res.json(await payPage.checkout(req.params.payToken, req.id))));
-  // PDFs come with E9. Until then there is none to give, whatever the link.
-  app.get("/v1/pay/:payToken/pdf", ...payer, (_req, _res, next) => next(notFound()));
+  app.get("/v1/pay/:payToken/pdf", ...payer, handle(async (req, res) => sendPdf(res, await payPage.pdf(req.params.payToken, req.id))));
   app.post("/v1/abuse-reports", limit("public-auth"), json, validateBody("AbuseReport"), handle(async (req, res) => {
     await payPage.report(req.body, req.id);
     res.status(202).end();

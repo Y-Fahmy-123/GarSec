@@ -17,6 +17,12 @@ on:
       worker-digest:
         description: "Worker image digest to release (sha256:...), already live in staging"
         required: true
+      renderer-digest:
+        description: "Renderer image digest to release (sha256:...), already live in staging"
+        required: true
+      tax-provider-digest:
+        description: "Mock tax provider image digest to release (sha256:...), already live in staging"
+        required: true
       payment-provider-digest:
         description: "Mock payment provider image digest to release (sha256:...), already live in staging"
         required: true
@@ -30,7 +36,7 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: refuse a tag, demand a digest (T-CICD-13)
         run: |
-          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
+          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$RENDERER_DIGEST" "$TAX_PROVIDER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
             case "$digest" in
               sha256:*) echo "digest ok" ;;
               *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
@@ -41,6 +47,8 @@ jobs:
           DIGEST: ${{ inputs.digest }}
           KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
           WORKER_DIGEST: ${{ inputs.worker-digest }}
+          RENDERER_DIGEST: ${{ inputs.renderer-digest }}
+          TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
       - name: deploy to production by digest
         env:
@@ -52,6 +60,8 @@ jobs:
           DIGEST: ${{ inputs.digest }}
           KEYCLOAK_DIGEST: ${{ inputs.keycloak-digest }}
           WORKER_DIGEST: ${{ inputs.worker-digest }}
+          RENDERER_DIGEST: ${{ inputs.renderer-digest }}
+          TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
@@ -61,6 +71,7 @@ jobs:
             -f deploy/duebird-data/values-prod.yaml \
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
+            --set taxProvider.image="$REGISTRY/duebird/tax-provider@$TAX_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-prod.yaml \
@@ -68,6 +79,8 @@ jobs:
             --set image.digest="$DIGEST" \
             --set worker.image.repository="$REGISTRY/duebird/worker" \
             --set worker.image.digest="$WORKER_DIGEST" \
+            --set renderer.image.repository="$REGISTRY/duebird/renderer" \
+            --set renderer.image.digest="$RENDERER_DIGEST" \
             --set-string environment=prod \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig

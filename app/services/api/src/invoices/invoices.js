@@ -38,6 +38,9 @@ function present(invoice, { expand = [], lineItems } = {}) {
     currency: invoice.currency,
     subtotal: Number(invoice.subtotal),
     tax: Number(invoice.tax),
+    // Set when the invoice is sent. Until then its tax isn't known.
+    taxRate: invoice.taxRate == null ? undefined : String(Number(invoice.taxRate)),
+    taxJurisdiction: invoice.taxJurisdiction ?? undefined,
     total,
     amountPaid: paid,
     amountCredited: credited,
@@ -46,12 +49,14 @@ function present(invoice, { expand = [], lineItems } = {}) {
     notes: invoice.notes ?? undefined,
     lineItems: lineItems?.map(({ description, quantity, unitAmount }) => (
       { description, quantity: Number(quantity), unitAmount: Number(unitAmount) })),
+    // Why the last send didn't go out.
+    sendError: invoice.sendError ?? undefined,
     createdAt: invoice.createdAt,
   };
 }
 
-// `taxRate`: hundredths of a percent. It stays 0 until the tax provider is
-// connected (E9), because a tax amount is never guessed (vendor-reviews.md).
+// `taxRate`: hundredths of a percent. It's 0 for drafts, because a tax amount is
+// never guessed: the worker asks the tax provider when the invoice is sent.
 // `payPage` ends the checkout of an invoice that is voided (SC-PAY-1.3).
 export function createInvoices({ database, payPage, log, taxRate = 0 }) {
   const record = (event, { membership, actor }, fields, requestId) =>

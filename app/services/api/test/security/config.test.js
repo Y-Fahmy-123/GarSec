@@ -10,6 +10,7 @@ const env = {
   PAYMENTS_DATABASE_URL: "postgres://duebird_payments@postgres/duebird", PAYMENTS_DATABASE_PASSWORD: "x",
   JOBS_REDIS_URL: "redis://duebird_api@redis-jobs", JOBS_REDIS_PASSWORD: "x",
   PAYMENT_PROVIDER_URL: "https://api.provider.test", PAYMENT_CHECKOUT_URL: "https://checkout.provider.test", PAYMENT_CHECKOUT_KEY: "x",
+  FILES_URL: "http://files:9000", FILES_PUBLIC_URL: "https://files.duebird.test", FILES_BUCKET: "duebird", FILES_PASSWORD: "x",
   PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)}, ${"b".repeat(32)}`,
   APP_URL: "https://app.duebird.test", SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_FROM: "no-reply@duebird.test",
 };

@@ -21,6 +21,11 @@ KUBECTL="${KUBECTL:-kubectl}"
 : "${PAYMENT_CHECKOUT_KEY:?set PAYMENT_CHECKOUT_KEY}"
 : "${PAYMENT_PROVIDER_KEY:?set PAYMENT_PROVIDER_KEY}"
 : "${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET}"
+: "${TAX_PROVIDER_KEY:?set TAX_PROVIDER_KEY}"
+: "${FILES_ADMIN_PASSWORD:?set FILES_ADMIN_PASSWORD}"
+: "${FILES_API_PASSWORD:?set FILES_API_PASSWORD}"
+: "${FILES_WORKER_PASSWORD:?set FILES_WORKER_PASSWORD}"
+: "${FILES_MASTER_KEY:?set FILES_MASTER_KEY}"
 # What the API accepts. While the secret is being changed: "new,old" (ADR-001).
 PAYMENT_WEBHOOK_SECRETS="${PAYMENT_WEBHOOK_SECRETS:-$PAYMENT_WEBHOOK_SECRET}"
 # Generate a signing key if one isn't supplied.
@@ -56,6 +61,11 @@ $KUBECTL create secret generic duebird-app -n "$NS" \
   --from-literal=payment-provider-key="$PAYMENT_PROVIDER_KEY" \
   --from-literal=payment-webhook-secret="$PAYMENT_WEBHOOK_SECRET" \
   --from-literal=payment-webhook-secrets="$PAYMENT_WEBHOOK_SECRETS" \
+  --from-literal=tax-provider-key="$TAX_PROVIDER_KEY" \
+  --from-literal=files-admin-password="$FILES_ADMIN_PASSWORD" \
+  --from-literal=files-api-password="$FILES_API_PASSWORD" \
+  --from-literal=files-worker-password="$FILES_WORKER_PASSWORD" \
+  --from-literal=files-master-key="$FILES_MASTER_KEY" \
   --from-literal=signing-key="$SIGNING_KEY" \
   ${SOCIAL[@]+"${SOCIAL[@]}"} \
   --dry-run=client -o yaml | $KUBECTL apply -f -

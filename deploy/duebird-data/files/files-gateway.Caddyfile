@@ -1,0 +1,35 @@
+# The `files.` host (ADR-007, ADR-011): the only way to the file store from outside.
+# The store has its management functions on the same port, so this lets through signed
+# GET requests for the kinds of files that exist, and nothing else.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+:8080 {
+	header {
+		X-Content-Type-Options nosniff
+		Content-Security-Policy "default-src 'none'; sandbox"
+		Referrer-Policy no-referrer
+		-Server
+		defer
+	}
+	@file {
+		method GET
+		path_regexp ^/duebird/(logos|pdfs)/[0-9a-f-]{36}/[0-9a-f-]{36}$
+		query X-Amz-Signature=*
+	}
+	handle @file {
+		reverse_proxy {$FILES_UPSTREAM} {
+			# The signature in the address is what counts, and nothing else.
+			header_up -Authorization
+			header_up -Cookie
+		}
+	}
+	handle /healthz {
+		respond 200
+	}
+	handle {
+		respond 404
+	}
+}

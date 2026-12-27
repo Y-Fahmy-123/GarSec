@@ -8,8 +8,8 @@ rules as the API's src/http/safe-client.js:
 - Redirects are never followed; a redirect is an error.
 - Connect time, total time and response size are bounded.
 
-internal=True is for the mock provider, which has a private address and no TLS. It
-lifts the address and HTTPS rules for the listed origins and nothing else.
+internal=True is for Duebird's own services and the mock vendors, which have private
+addresses and no TLS (RA-001). It lifts the address and HTTPS rules for the listed origins and nothing else.
 """
 import ipaddress
 import json
@@ -95,8 +95,9 @@ class _Backend(httpcore.NetworkBackend):
 
 
 class SafeClient:
-    def __init__(self, origins, internal=False, lookup=resolve, total_seconds=TOTAL_SECONDS):
-        self._origins, self._internal, self._lookup, self._total_seconds = set(origins), internal, lookup, total_seconds
+    def __init__(self, origins, internal=False, lookup=resolve, total_seconds=TOTAL_SECONDS, max_bytes=MAX_RESPONSE_BYTES):
+        self._origins, self._internal, self._lookup = set(origins), internal, lookup
+        self._total_seconds, self._max_bytes = total_seconds, max_bytes
 
     def _check(self, target):
         url = urlsplit(target)
@@ -107,18 +108,19 @@ class SafeClient:
         if not self._internal and (url.scheme != "https" or url.port not in (None, 443)):
             raise OutboundError("https_required")
 
-    def get_json(self, target, headers=None):
+    def request(self, method, target, headers=None, body=None):
+        """The status and the bytes of the answer."""
         self._check(target)
         deadline = time.monotonic() + self._total_seconds
-        body = b""
+        answer = b""
         try:
             with httpcore.ConnectionPool(
                 ssl_context=ssl.create_default_context(), network_backend=_Backend(self._internal, self._lookup, deadline),
-            ) as pool, pool.stream("GET", target, headers=headers or {}) as response:
+            ) as pool, pool.stream(method, target, headers=headers or {}, content=body) as response:
                 status = response.status
                 for chunk in response.iter_stream():
-                    body += chunk
-                    if len(body) > MAX_RESPONSE_BYTES:
+                    answer += chunk
+                    if len(answer) > self._max_bytes:
                         raise OutboundError("response_too_large")
         except (httpcore.TimeoutException, TimeoutError):
             raise OutboundError("timeout") from None
@@ -126,9 +128,16 @@ class SafeClient:
             raise OutboundError("request_failed") from None
         if 300 <= status < 400:
             raise OutboundError("redirect_refused")
+        return status, answer
+
+    def request_json(self, method, target, headers=None, body=None):
+        status, answer = self.request(method, target, headers, body)
         if status != 200:
             raise OutboundError(f"answered_{status}")
         try:
-            return json.loads(body)
-        except ValueError:
+            return json.loads(answer)
+        except (ValueError, RecursionError):
             raise OutboundError("unreadable") from None
+
+    def get_json(self, target, headers=None):
+        return self.request_json("GET", target, headers)

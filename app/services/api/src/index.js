@@ -6,6 +6,7 @@ import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
 import { createPaymentEvents } from "./db/payment-events.js";
 import { createPool } from "./db/pool.js";
+import { createFileStore } from "./files/store.js";
 import { createPublicClient, createSafeClient } from "./http/safe-client.js";
 import { createPublisher } from "./jobs/publisher.js";
 import { log } from "./log.js";
@@ -24,6 +25,7 @@ const database = createDatabase(pool);
 const keycloakHttp = createSafeClient({ allowedOrigins: [config.keycloak.url], internal: true });
 // Only the mock may live on a private address without TLS (ADR-009).
 const providerHttp = createSafeClient({ allowedOrigins: [config.payments.url], internal: config.payments.isMock });
+const filesHttp = createSafeClient({ allowedOrigins: [config.files.url], internal: true });
 const rateLimitStore = createRedisStore(config.redisUrl);
 const jobs = createPublisher(config.jobsRedisUrl);
 
@@ -32,6 +34,7 @@ const app = createApp({
   paymentEvents: createPaymentEvents(paymentsPool),
   webhookSecrets: config.payments.webhookSecrets,
   provider: createProvider(config.payments, providerHttp),
+  files: createFileStore(config.files, filesHttp),
   jobs,
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
   verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),

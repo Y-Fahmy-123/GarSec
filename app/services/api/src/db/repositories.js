@@ -14,6 +14,8 @@ const CHECKOUT = `s.id, s.public_id AS "publicId", s.provider_session_id AS "pro
 const INVOICE = `i.id, i.public_id AS "publicId", i.number, i.status, i.currency, i.subtotal, i.tax, i.total,
   i.amount_paid AS "amountPaid", i.amount_credited AS "amountCredited", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
   i.notes, i.created_at AS "createdAt", u.public_id AS "creatorPublicId", u.display_name AS "creatorDisplayName",
+  i.tax_rate AS "taxRate", i.tax_jurisdiction AS "taxJurisdiction",
+  (SELECT s.error FROM invoice_sends s WHERE s.organization_id = i.organization_id AND s.invoice_id = i.id ORDER BY s.id DESC LIMIT 1) AS "sendError",
   i.customer_name AS "retainedName", i.customer_tax_id AS "retainedTaxId",
   c.public_id AS "customerPublicId", c.name AS "customerName", c.email AS "customerEmail", c.phone AS "customerPhone",
   c.address AS "customerAddress", c.tax_id AS "customerTaxId", c.credit_balance AS "customerCreditBalance",
@@ -107,12 +109,16 @@ export function createRepositories(query, { organizationId }) {
   return {
     organization: {
       get: () => first(
-        `SELECT public_id AS "publicId", name, created_at AS "createdAt"
+        `SELECT public_id AS "publicId", name, created_at AS "createdAt", logo_id AS "logoId", logo_type AS "logoType"
            FROM organizations WHERE id = $1`,
         [organizationId]),
       async create({ name, referralCode }) {
         await query("INSERT INTO organizations (id, name, referred_by_code) VALUES ($1, $2, $3)",
           [organizationId, name, referralCode ?? null]);
+      },
+      async setLogo({ id, type }) {
+        // nosemgrep: sql-without-organization -- this table's own ID is the organization
+        await query("UPDATE organizations SET logo_id = $2, logo_type = $3 WHERE id = $1", [organizationId, id, type]);
       },
     },
     members,
@@ -238,7 +244,8 @@ export function createRepositories(query, { organizationId }) {
       async updateDraft(id, { customerId, dueDate, notes = null, subtotal, tax, total }) {
         await query(
           `UPDATE invoices SET customer_id = $3, due_date = $4, notes = coalesce($5, notes),
-                  subtotal = $6, tax = $7, total = $8, updated_at = now()
+                  subtotal = $6, tax = $7, total = $8, updated_at = now(),
+                  tax_rate = NULL, tax_jurisdiction_code = NULL, tax_jurisdiction = NULL
             WHERE organization_id = $1 AND id = $2 AND status = 'draft'`,
           [organizationId, id, customerId, dueDate, notes, subtotal, tax, total]);
       },
@@ -292,6 +299,15 @@ export function createRepositories(query, { organizationId }) {
         `INSERT INTO invoice_sends (organization_id, invoice_id, requested_by, recipient) VALUES ($1, $2, $3, $4)
          RETURNING public_id AS "publicId"`,
         [organizationId, invoiceId, requestedBy, recipient]),
+    },
+    pdfs: {
+      current: (invoiceId) => first(
+        `SELECT public_id AS "publicId", status FROM invoice_pdfs
+          WHERE organization_id = $1 AND invoice_id = $2 AND status IN ('queued', 'ready')`,
+        [organizationId, invoiceId]),
+      create: (invoiceId) => first(
+        `INSERT INTO invoice_pdfs (organization_id, invoice_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING public_id AS "publicId"`,
+        [organizationId, invoiceId]),
     },
     payLinks: {
       // The one invoice a link opens, while there is something to pay. Locked, so

@@ -1,0 +1,136 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+# The file store (ADR-011). Its management functions share the port with the files, so
+# nothing outside the namespace reaches it except through the gateway below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: files
+  namespace: {{ $ns }}
+  labels: { app: files }
+spec:
+  selector: { app: files }
+  ports:
+    - port: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: files
+  namespace: {{ $ns }}
+  labels: { app: files }
+spec:
+  serviceName: files
+  replicas: 1
+  selector:
+    matchLabels: { app: files }
+  template:
+    metadata:
+      labels: { app: files }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001     # rustfs in the image
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: files
+          image: {{ include "duebird-data.image" .Values.files.image }}
+          env:
+            - { name: RUSTFS_VOLUMES, value: /data }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - { name: RUSTFS_ACCESS_KEY, value: files-admin }
+            {{- include "duebird-data.secretEnv" (list "RUSTFS_SECRET_KEY" "files-admin-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "RUSTFS_SSE_S3_MASTER_KEY" "files-master-key") | nindent 12 }}
+          ports:
+            - { name: s3, containerPort: 9000 }
+          # Not /health: that says "ok" before the store can hold anything.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: s3 }
+            periodSeconds: 5
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.files.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: logs, mountPath: /logs }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: logs, emptyDir: { sizeLimit: 256Mi } }
+        - { name: tmp, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: {{ .Values.files.storage }} }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: files-gateway
+  namespace: {{ $ns }}
+  labels: { app: files-gateway }
+data:
+  Caddyfile: |
+{{ .Files.Get "files/files-gateway.Caddyfile" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: files-gateway
+  namespace: {{ $ns }}
+  labels: { app: files-gateway }
+spec:
+  selector: { app: files-gateway }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: files-gateway
+  namespace: {{ $ns }}
+  labels: { app: files-gateway }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: files-gateway }
+  template:
+    metadata:
+      labels: { app: files-gateway }
+      # Restarts it when its rules change.
+      annotations: { duebird/rules: {{ .Files.Get "files/files-gateway.Caddyfile" | sha256sum }} }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          image: {{ include "duebird-data.image" .Values.filesGateway.image }}
+          env:
+            - { name: FILES_UPSTREAM, value: "files:9000" }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            # The binary asks for this one, though its port is above 1024.
+            capabilities: { drop: ["ALL"], add: ["NET_BIND_SERVICE"] }
+          resources: {{- toYaml .Values.filesGateway.resources | nindent 12 }}
+          volumeMounts:
+            - { name: rules, mountPath: /etc/caddy, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /config }
+      volumes:
+        - { name: rules, configMap: { name: files-gateway } }
+        - { name: data, emptyDir: {} }
+        - { name: config, emptyDir: {} }

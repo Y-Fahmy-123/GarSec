@@ -8,3 +8,5 @@ payUrl: https://pay.duebird.test
 payments:
   # paymentProvider.publicUrl in ../duebird-data/values-prod.yaml.
   checkoutUrl: https://checkout.duebird.test
+files:
+  publicUrl: https://files.duebird.test

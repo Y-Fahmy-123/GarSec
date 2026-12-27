@@ -1,0 +1,57 @@
+{{- $ns := printf "duebird-%s" (include "duebird.env" .) -}}
+# Turns HTML into PDFs (ADR-006). It gets no password, no key, no volume with content
+# and, from infra/policies, no way to start a connection.
+apiVersion: v1
+kind: Service
+metadata:
+  name: renderer
+  namespace: {{ $ns }}
+  labels: { app: renderer }
+spec:
+  selector: { app: renderer }
+  ports:
+    - port: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: renderer
+  namespace: {{ $ns }}
+  labels: { app: renderer }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: renderer }
+  template:
+    metadata:
+      labels: { app: renderer }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        # The usual profile plus the three calls Chromium's sandbox needs. Without the
+        # file on the node the pod doesn't start, rather than start without a sandbox.
+        seccompProfile: { type: Localhost, localhostProfile: duebird/renderer.json }
+      containers:
+        - name: renderer
+          image: {{ include "duebird.imageOf" (list "renderer.image" .Values.renderer.image) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 9000 }
+          # From inside: the policy lets only the worker connect.
+          readinessProbe:
+            exec: { command: [python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml .Values.renderer.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }

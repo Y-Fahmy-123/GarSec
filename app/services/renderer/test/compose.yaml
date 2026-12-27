@@ -1,0 +1,30 @@
+# The renderer's tests: the container as it's deployed, a web server that stands for
+# the internal network, and the tests between them. `make test SERVICE=renderer`.
+name: duebird-renderer-test
+services:
+  renderer:
+    build: ..
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "seccomp:../seccomp/renderer.json"]
+    mem_limit: 700m
+    pids_limit: 200
+    networks: [render]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"]
+      interval: 1s
+      retries: 60
+  # On the renderer's own network, so a request that leaves the browser would arrive.
+  canary:
+    build: { context: ../../../.., dockerfile: app/services/renderer/test/Dockerfile }
+    command: [python, -u, test/canary.py]
+    networks: [render]
+  tests:
+    build: { context: ../../../.., dockerfile: app/services/renderer/test/Dockerfile }
+    # Sees the renderer's processes, to check their namespaces.
+    pid: "service:renderer"
+    networks: [render]
+    depends_on: { renderer: { condition: service_healthy }, canary: { condition: service_started } }
+networks:
+  render: { internal: true }

@@ -18,6 +18,38 @@ services:
     command: [sh, /redis-jobs.sh]
     environment: { REDIS_API_PASSWORD: api, REDIS_GENERAL_PASSWORD: general, REDIS_MONEY_PASSWORD: money, REDIS_BEAT_PASSWORD: beat }
     healthcheck: { test: [CMD-SHELL, "REDISCLI_AUTH=api redis-cli --user duebird_api ping | grep -q PONG"], interval: 1s, retries: 60 }
+  files:
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
+    environment: { RUSTFS_VOLUMES: /data, RUSTFS_CONSOLE_ENABLE: "false", RUSTFS_ACCESS_KEY: files-admin, RUSTFS_SECRET_KEY: admin-password,
+                   RUSTFS_SSE_S3_MASTER_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }
+    tmpfs: ["/data:mode=1777", "/logs:mode=1777"]
+    healthcheck: { test: [CMD, curl, -sf, "http://127.0.0.1:9000/health/ready"], interval: 1s, retries: 60 }
+  files-setup:
+    build: ../../api
+    command: [node, src/files/setup.js]
+    environment: { FILES_URL: "http://files:9000", FILES_BUCKET: duebird, FILES_ADMIN_USER: files-admin, FILES_ADMIN_PASSWORD: admin-password,
+                   FILES_API_PASSWORD: api-password, FILES_WORKER_PASSWORD: worker-password }
+    depends_on: { files: { condition: service_healthy } }
+  # The real one, as it's deployed.
+  renderer:
+    build: ../../renderer
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "seccomp:../../renderer/seccomp/renderer.json"]
+    networks: [render]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"]
+      interval: 1s
+      retries: 60
   tests:
     build: { context: ../../../.., dockerfile: app/services/worker/test/Dockerfile }
-    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    networks: [default, render]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      renderer: { condition: service_healthy }
+      files-setup: { condition: service_completed_successfully }
+networks:
+  default: {}
+  render: { internal: true }

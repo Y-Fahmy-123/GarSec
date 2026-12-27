@@ -57,7 +57,6 @@ test("a pay token opens its own invoice, as PayerInvoice and no more (SC-INV-2.1
   for (const guess of [newToken(), mine.id, mine.payToken.slice(0, -1), `${mine.payToken}x`, hashToken(mine.payToken).toString("hex"), "x".repeat(43), "%00".repeat(43)]) {
     assert.equal((await view(guess)).status, 404, guess);
   }
-  assert.equal((await world.call("GET", `/v1/pay/${mine.payToken}/pdf`)).status, 404);
 });
 
 test("a pay token opens nothing else", async () => {

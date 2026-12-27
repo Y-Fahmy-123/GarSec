@@ -3,4 +3,5 @@
 // an amount or an address (SC-X.10, SC-X.14). The worker checks the same rules.
 export const jobs = Object.freeze({
   "general.send_invoice": { queue: "general", ids: ["send_id"] },
+  "general.render_pdf": { queue: "general", ids: ["pdf_id"] },
 });

@@ -37,10 +37,13 @@ jobs:
         with: { node-version: "22" }
       - run: make -C app install SERVICE=api
       - run: make -C app test SERVICE=api
+      - run: docker build app/thirdparty/payment-provider && docker build app/thirdparty/tax-provider
 
-  # With its own PostgreSQL and Redis, in Docker.
-  test-worker:
+  # Each with the services it needs, in Docker.
+  test-containers:
     runs-on: ubuntu-latest
+    strategy:
+      matrix: { service: [worker, renderer] }
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
-      - run: make -C app test SERVICE=worker
+      - run: make -C app test SERVICE=${{ matrix.service }}

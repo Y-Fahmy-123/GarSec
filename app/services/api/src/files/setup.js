@@ -1,0 +1,50 @@
+// Prepares the file store: the bucket, encryption, and an account each for the API
+// and the worker, limited to what they do (ADR-011). Safe to run again. It's the
+// only thing that gets the store's administrator password, in its own process:
+// `node src/files/setup.js`.
+import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { loadFilesSetupConfig } from "../config.js";
+import { createSafeClient } from "../http/safe-client.js";
+import { describeError, log } from "../log.js";
+import { signedHeaders } from "./signature.js";
+
+// Neither can delete, list or replace the other's files.
+const ACCOUNTS = [
+  { name: "duebird-api", read: ["logos/*", "pdfs/*"], write: ["logos/*"] },
+  { name: "duebird-worker", read: ["logos/*"], write: ["pdfs/*"] },
+];
+const ENCRYPTION = '<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault>'
+  + "<SSEAlgorithm>AES256</SSEAlgorithm></ApplyServerSideEncryptionByDefault></Rule></ServerSideEncryptionConfiguration>";
+
+export async function setUpFiles({ url, bucket, adminUser, adminPassword, passwords }, http) {
+  async function call(path, { body = "", headers = {}, allow = [200] } = {}) {
+    const target = `${url}${path}`;
+    const { status } = await http.request(target, {
+      method: "PUT", body, headers: signedHeaders({ method: "PUT", target, body, headers, accessKey: adminUser, secretKey: adminPassword }) });
+    if (!allow.includes(status)) throw new Error(`the file store answered ${status}`);
+  }
+  await call(`/${bucket}`, { allow: [200, 409] }); // 409: it's already there
+  await call(`/${bucket}?encryption=`, { body: ENCRYPTION, headers: { "content-md5": createHash("md5").update(ENCRYPTION).digest("base64") } });
+  for (const { name, read, write } of ACCOUNTS) {
+    const allow = (Action, paths) => ({ Effect: "Allow", Action: [Action], Resource: paths.map((path) => `arn:aws:s3:::${bucket}/${path}`) });
+    await call(`/rustfs/admin/v3/add-canned-policy?name=${name}`, {
+      body: JSON.stringify({ Version: "2012-10-17", Statement: [allow("s3:GetObject", read), allow("s3:PutObject", write)] }) });
+    await call(`/rustfs/admin/v3/add-user?accessKey=${name}`, { body: JSON.stringify({ secretKey: passwords[name], status: "enabled" }) });
+    await call(`/rustfs/admin/v3/set-user-or-group-policy?policyName=${name}&userOrGroup=${name}&isGroup=false`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const config = loadFilesSetupConfig();
+  const http = createSafeClient({ allowedOrigins: [config.url], internal: true });
+  try {
+    await setUpFiles(config, http);
+    log("files.ready");
+  } catch (error) {
+    log("files.setup_failed", describeError(error));
+    process.exitCode = 1;
+  } finally {
+    await http.close();
+  }
+}

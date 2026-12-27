@@ -4,8 +4,8 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 
 | Chart | Holds | Release |
 |---|---|---|
-| [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the mock payment provider | `duebird-data`, installed first |
-| [`duebird`](duebird/) | Database migrations, then the API, the two workers and the scheduler | `duebird-api` |
+| [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the file store and its gateway, the mock payment and tax providers | `duebird-data`, installed first |
+| [`duebird`](duebird/) | Database migrations, and the file store's setup, then the API, the two workers, the scheduler and the renderer | `duebird-api` |
 
 **Why two charts?** Migrations run as a Helm `pre-install` job, and Helm runs those before it creates anything else in the same chart. With PostgreSQL in that chart, the first install would wait for a database that doesn't exist yet. It also means that rolling back the API never touches the database.
 
@@ -16,13 +16,16 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 helm upgrade --install duebird-data deploy/duebird-data \
   -f deploy/duebird-data/values-staging.yaml \
   --set keycloak.image=git.duebird.local/duebird/keycloak@sha256:<the digest the pipeline built> \
-  --set paymentProvider.image=git.duebird.local/duebird/payment-provider@sha256:<the digest the pipeline built> --wait --timeout 10m
+  --set paymentProvider.image=git.duebird.local/duebird/payment-provider@sha256:<the digest the pipeline built> \
+  --set taxProvider.image=git.duebird.local/duebird/tax-provider@sha256:<the digest the pipeline built> --wait --timeout 10m
 helm upgrade --install duebird-api deploy/duebird \
   -f deploy/duebird/values-staging.yaml \
   --set image.repository=git.duebird.local/duebird/api \
   --set image.digest=sha256:<the digest the pipeline built> \
   --set worker.image.repository=git.duebird.local/duebird/worker \
-  --set worker.image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
+  --set worker.image.digest=sha256:<the digest the pipeline built> \
+  --set renderer.image.repository=git.duebird.local/duebird/renderer \
+  --set renderer.image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
 ```
 
 The pipeline runs the same two commands as the namespace's `deployer` account, with `HELM_DRIVER=configmap`: that account may not read secrets, which is where Helm keeps its release records by default. Use the same setting when you run them by hand, or Helm won't see the pipeline's releases.
@@ -104,9 +107,25 @@ Alerts are log lines with `"alert": true`: refused and held payment events, diff
 
 The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
 
+## Files and PDFs
+
+- **The file store holds logos and invoice PDFs,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
+- **Only `files-gateway` faces outward,** as `files.` once Caddy is deployed. The store has its management functions on the same port, so never publish it directly.
+- **The renderer needs its seccomp profile on the node,** or its pod doesn't start. `infra/setup.sh` puts it there. For a cluster that already exists:
+
+```bash
+docker exec duebird-control-plane mkdir -p /var/lib/kubelet/seccomp/duebird
+docker cp app/services/renderer/seccomp/renderer.json duebird-control-plane:/var/lib/kubelet/seccomp/duebird/
+kubectl apply -f infra/policies/
+```
+
+**Apply the policies too.** Until then the namespace's general rules give the renderer the network of every other pod.
+
+The tax provider is a mock, one flat rate for everyone. Before a real one: collect addresses, then set `taxProvider.enabled=false` in `duebird-data`, and `taxProvider.url` and `taxProvider.isMock=false` in `duebird`.
+
 ## Memory and idle staging
 
-Limits add up to about 2.7 GB for staging and 3 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
+Limits add up to about 4.2 GB for staging and 4.5 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
 
 ```bash
 deploy/staging.sh sleep   # stops every pod, keeps the data
@@ -137,4 +156,14 @@ In a throwaway kind cluster, with both environments running side by side, instal
 | Staging sleeps, wakes, and is woken by a deploy, with its data kept | Confirmed |
 | Memory with no load | Keycloak 430–490 MB, PostgreSQL 55 MB, API 30 MB, Mailpit 8 MB |
 
-**Not tested:** everything sprint 3 added (the workers, `redis-jobs`, the mock provider and the role upgrade above) has been rendered and linted, and runs in `app/compose.yaml`, but hasn't been installed in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.
+Sprint 4, in a throwaway kind cluster (2026-12-27):
+
+| Claim | Result |
+|---|---|
+| The renderer starts with its profile, makes a PDF, and draws pages in separate user, network and process namespaces | Confirmed |
+| `mount`, `bpf` and `init_module` are refused there | Confirmed |
+| The renderer reaches no pod, no name server, no internet and no metadata address | Confirmed |
+| `worker-general` reaches the renderer and the API doesn't. For a few seconds after a worker pod starts, it's refused too, and the job is tried again | Confirmed |
+| The file store and its setup job run as the chart has them | Confirmed |
+
+**Not tested:** both charts installed as a whole since sprint 3. The workers, `redis-jobs`, the mock providers and the upgrade steps have been rendered and linted, and run in `app/compose.yaml`, but not in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.
