@@ -14,6 +14,7 @@ export const MAILPIT = env.E2E_MAILPIT_URL ?? `http://127.0.0.1:${env.MAILPIT_PO
 export const AUTH_INTERNAL = "http://localhost:8080";
 export const FAKE_GITHUB = env.E2E_FAKE_GITHUB_URL ?? "http://fake-github:8080";
 
+export const FILES = env.E2E_FILES_URL ?? `http://localhost:${env.FILES_PORT ?? 8083}`;
 export const PROVIDER = env.E2E_PROVIDER_URL ?? `http://localhost:${env.PAYMENT_PROVIDER_PORT ?? 8082}`;
 
 const authVia = env.E2E_AUTH_VIA ?? AUTH;

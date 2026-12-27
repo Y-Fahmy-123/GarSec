@@ -10,6 +10,7 @@ import { address, API, call, createUser, inbox, inService, mailed, password, PRO
 import { withPassword } from "../support/browser.js";
 
 const owner = { email: `seller-${unique}@example.test`, password: password() };
+const DUE = 5700; // 50.00 and the mock tax provider's 14%
 let org, token;
 
 const api = async (method, path, body) => {
@@ -43,7 +44,7 @@ const checkout = ({ payToken }) => call("POST", `/v1/pay/${payToken}/checkout`, 
 const payments = (id) => Number(sql(`SELECT count(*) FROM payments p JOIN invoices i ON i.id = p.invoice_id WHERE i.public_id = '${id}'`));
 function deliver(sessionId, { eventId = `evt_${randomUUID()}`, paymentId = `pay_${randomUUID()}` } = {}) {
   const body = JSON.stringify({ id: eventId, type: "payment.succeeded", created: Math.floor(Date.now() / 1000),
-    data: { paymentId, checkoutSessionId: sessionId, amount: 5000, currency: "USD" } });
+    data: { paymentId, checkoutSessionId: sessionId, amount: DUE, currency: "USD" } });
   return fetch(`${API}/v1/webhooks/payments`, {
     method: "POST", body, headers: { "content-type": "application/json", "provider-signature": sign(body, process.env.PAYMENT_WEBHOOK_SECRET) } });
 }
@@ -61,10 +62,10 @@ test("send, open, pay, paid", async () => {
   const invoice = await sent();
   const open = () => call("GET", `/v1/pay/${invoice.payToken}`, { ip: address() });
   const { json } = await open();
-  assert.deepEqual([json.organizationName, json.amountDue, json.status], [`Seller ${unique}`, 5000, "sent"]);
+  assert.deepEqual([json.organizationName, json.amountDue, json.status], [`Seller ${unique}`, DUE, "sent"]);
   const { json: { redirectUrl } } = await checkout(invoice);
   assert.ok(redirectUrl.startsWith(PROVIDER));
-  assert.match(await (await fetch(redirectUrl)).text(), /USD 50\.00/);
+  assert.match(await (await fetch(redirectUrl)).text(), /USD 57\.00/);
   assert.equal((await fetch(`${redirectUrl}/pay`, { method: "POST", redirect: "manual" })).status, 303);
   await until(() => statusOf(invoice.id), "paid", "the invoice");
   assert.equal((await open()).status, 404);

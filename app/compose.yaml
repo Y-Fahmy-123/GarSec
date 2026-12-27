@@ -76,6 +76,86 @@ services:
       interval: 2s
       retries: 30
 
+  # Stands in for the tax provider. TAX_MODE makes it a bad one: see its README.
+  tax-provider:
+    build: thirdparty/tax-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      API_KEY: ${TAX_PROVIDER_KEY:?set TAX_PROVIDER_KEY in .env}
+      MODE: ${TAX_MODE:-honest}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Logos and PDFs (ADR-011). Not published: its management functions share the port.
+  files:
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: files-admin
+      RUSTFS_SECRET_KEY: ${FILES_ADMIN_PASSWORD:?set FILES_ADMIN_PASSWORD in .env}
+      RUSTFS_SSE_S3_MASTER_KEY: ${FILES_MASTER_KEY:?set FILES_MASTER_KEY in .env}
+    tmpfs: ["/data:mode=1777", "/logs:mode=1777", "/tmp:mode=1777"]
+    healthcheck:
+      # Not /health: that says "ok" before the store can hold anything.
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      retries: 30
+
+  # The bucket, encryption, and an account each for the API and the worker.
+  files-setup:
+    build: services/api
+    command: ["node", "src/files/setup.js"]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      FILES_URL: http://files:9000
+      FILES_BUCKET: duebird
+      FILES_ADMIN_USER: files-admin
+      FILES_ADMIN_PASSWORD: ${FILES_ADMIN_PASSWORD}
+      FILES_API_PASSWORD: ${FILES_API_PASSWORD:?set FILES_API_PASSWORD in .env}
+      FILES_WORKER_PASSWORD: ${FILES_WORKER_PASSWORD:?set FILES_WORKER_PASSWORD in .env}
+    depends_on:
+      files: { condition: service_healthy }
+
+  # The files. host: signed downloads only.
+  files-gateway:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0  # 2.11.9-alpine
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # the binary asks for it, though the port is above 1024
+    user: "1000:1000"
+    environment:
+      FILES_UPSTREAM: files:9000
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    volumes:
+      - ../deploy/duebird-data/files/files-gateway.Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:${FILES_PORT:-8083}:8080"]
+    depends_on:
+      files: { condition: service_healthy }
+
+  # HTML in, PDF out (ADR-006). No secrets, no database, and a network with nobody on
+  # it but worker-general and no way out.
+  renderer:
+    build: services/renderer
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "seccomp:services/renderer/seccomp/renderer.json"]
+    mem_limit: 700m
+    pids_limit: 200
+    networks: [render]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"]
+      interval: 2s
+      retries: 30
+
   # One image, three processes, each with its own settings (SC-X.18).
   worker-general:
     build: services/worker
@@ -93,9 +173,19 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_FROM: no-reply@duebird.test
+      TAX_PROVIDER_URL: http://tax-provider:8080
+      TAX_PROVIDER_IS_MOCK: "true"
+      TAX_PROVIDER_KEY: ${TAX_PROVIDER_KEY}
+      FILES_URL: http://files:9000
+      FILES_BUCKET: duebird
+      FILES_PASSWORD: ${FILES_WORKER_PASSWORD}
+      RENDERER_URL: http://renderer:9000
+    networks: [default, render]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      files-setup: { condition: service_completed_successfully }
       redis-jobs: { condition: service_healthy }
+      renderer: { condition: service_healthy }
 
   worker-money:
     build: services/worker
@@ -204,6 +294,10 @@ services:
       # Opens and expires checkouts only. The full key is worker-money's.
       PAYMENT_CHECKOUT_KEY: ${PAYMENT_CHECKOUT_KEY}
       PAYMENT_WEBHOOK_SECRETS: ${PAYMENT_WEBHOOK_SECRET}
+      FILES_URL: http://files:9000
+      FILES_PUBLIC_URL: http://localhost:${FILES_PORT:-8083}
+      FILES_BUCKET: duebird
+      FILES_PASSWORD: ${FILES_API_PASSWORD}
       # Local only: lets the end-to-end test play the edge proxy from the host.
       TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       KEYCLOAK_URL: http://keycloak:8080
@@ -224,6 +318,11 @@ services:
       retries: 30
     depends_on:
       migrate: { condition: service_completed_successfully }
+      files-setup: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       redis-jobs: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+
+networks:
+  default: {}
+  render: { internal: true }
