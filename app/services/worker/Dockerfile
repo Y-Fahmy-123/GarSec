@@ -3,6 +3,8 @@
 FROM python:3.12-slim AS runtime
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# The base image can be weeks behind Debian's security updates.
+RUN apt-get update -qq && apt-get upgrade -yqq && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt
 COPY src ./src
