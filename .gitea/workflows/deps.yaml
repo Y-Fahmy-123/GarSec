@@ -22,6 +22,7 @@ jobs:
           - { name: keycloak, folder: app/services/keycloak }
           - { name: payment-provider, folder: app/thirdparty/payment-provider }
           - { name: tax-provider, folder: app/thirdparty/tax-provider }
+          - { name: sms-provider, folder: app/thirdparty/sms-provider }
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: trivy image (warn-only)
