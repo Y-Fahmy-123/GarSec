@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
+import { createApiKeys } from "./api-keys/keys.js";
 import { createCallerResolver } from "./auth/callers.js";
 import { createAuth } from "./auth/middleware.js";
 import { isApiToken } from "./auth/policy.js";
 import { createValidator, refuseBody, requireIdempotencyKey, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
+import { createExports } from "./exports/exports.js";
 import { createAttachments, MAX_UPLOAD_BYTES } from "./files/attachments.js";
 import { createDocuments } from "./files/documents.js";
 import { OutboundError } from "./http/safe-client.js";
@@ -17,9 +19,11 @@ import { createMembers } from "./organizations/members.js";
 import { createSignup } from "./organizations/signup.js";
 import { createPaymentEventHandler } from "./payments/events.js";
 import { createPayPage } from "./payments/pay-page.js";
+import { createPayments } from "./payments/payments.js";
 import { createRefunds } from "./payments/refunds.js";
 import { createRateLimiter } from "./ratelimit/limiter.js";
 import { createReminders } from "./reminders/reminders.js";
+import { createReports } from "./reports/reports.js";
 import { createDomains } from "./sso/domains.js";
 import { createSsoSettings } from "./sso/settings.js";
 import { createWebhookEndpoints } from "./webhooks/endpoints.js";
@@ -28,7 +32,7 @@ const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
-  database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, mailer, publicHttp, webhookSigningKey, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
+  database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, apiTokens, mailer, publicHttp, webhookSigningKey, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
   decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
@@ -61,8 +65,12 @@ export function createApp({
   const attachments = createAttachments({ database, files, log });
   const webhookEndpoints = createWebhookEndpoints({ database, publicHttp, signingKey: webhookSigningKey, log });
   const reminders = createReminders({ database, jobs, log });
+  const payments = createPayments({ database });
+  const reports = createReports({ database, files, jobs, log });
+  const exports = createExports({ database, files, jobs, log });
+  const apiKeys = createApiKeys({ database, apiTokens, notifyOwners, log });
   const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
-  const { identify, authenticate, authorize, authorizeGrant } = createAuth({
+  const { identify, authenticate, authenticatePerson, authorize, authorizeGrant } = createAuth({
     verifyToken, resolveCaller: createCallerResolver({ database, domains }), log, decide,
   });
   const { limit, limitOrganization, limitToken, withinEmailLimit } = createRateLimiter({ store: rateLimitStore, log });
@@ -89,8 +97,7 @@ export function createApp({
   // Every route starts with the limit for its x-rate-limit-class. Limits that
   // count something in the body come after validation, so typing mistakes don't
   // use them up.
-  const signedIn = [identify, limit("standard"), authenticate];
-  const inOrganization = (operation) => [...signedIn, authorize(operation), validatePath];
+  const inOrganization = (operation) => [identify, limit("standard"), authenticate, authorize(operation), validatePath];
   const sensitive = (operation) => [...inOrganization(operation), limitOrganization("sensitive")];
   const actor = (req) => req.caller.user.publicId;
 
@@ -104,7 +111,7 @@ export function createApp({
     res.status(201).json({ id: publicId, name, createdAt });
   }));
 
-  app.get("/v1/me", ...signedIn, handle(async (req, res) => res.json(members.describe(req.caller))));
+  app.get("/v1/me", identify, limit("standard"), authenticatePerson, handle(async (req, res) => res.json(members.describe(req.caller))));
 
   app.get("/v1/orgs/:orgId", ...inOrganization("getOrg"), handle(async (req, res) => {
     const organization = await database.withOrganization(req.membership, (repositories) => repositories.organization.get());
@@ -134,7 +141,7 @@ export function createApp({
     handle(async (req, res) => {
       res.status(201).json(await members.invite({ membership: req.membership, ...req.body, inviter: req.caller.user }, req.id));
     }));
-  app.post("/v1/invites/accept", limit("public-auth"), identify, authenticate, json, validateBody("LinkToken"), limitToken,
+  app.post("/v1/invites/accept", limit("public-auth"), identify, authenticatePerson, json, validateBody("LinkToken"), limitToken,
     handle(async (req, res) => {
       res.json(await members.accept({ caller: req.caller, token: req.body.token }, req.id));
     }));
@@ -197,6 +204,9 @@ export function createApp({
     res.status(202).json(await invoices.get({ membership, invoiceId }));
   }));
 
+  app.get("/v1/orgs/:orgId/payments", ...inOrganization("listPayments"), validateQuery("cursor", "limit"), handle(async (req, res) => {
+    res.json(await payments.list(req));
+  }));
   // Their limits are per flow and count in the transaction that moves the money
   // (`money` in sensitive-flows.md).
   app.post("/v1/orgs/:orgId/payments/:paymentId/refunds", ...inOrganization("createRefund"), json, validateBody("RefundCreate"), requireIdempotencyKey,
@@ -216,14 +226,14 @@ export function createApp({
     res.json(await creditNotes.list(req));
   }));
 
-  // A link that works for 5 minutes, or "ask again shortly" while the PDF is made.
-  function sendPdf(res, link) {
+  // A link that works for 5 minutes, or "ask again shortly" while the file is made.
+  function sendFile(res, link) {
     res.set("referrer-policy", "no-referrer"); // a payer's address holds their token
     if (link) return res.set("location", link).status(302).end();
     return res.set("retry-after", "2").status(202).end();
   }
   app.get("/v1/orgs/:orgId/invoices/:invoiceId/pdf", ...inOrganization("getInvoicePdf"), handle(async (req, res) => {
-    sendPdf(res, await documents.invoicePdf({ membership: req.membership, invoiceId: req.params.invoiceId }, req.id));
+    sendFile(res, await documents.invoicePdf({ membership: req.membership, invoiceId: req.params.invoiceId }, req.id));
   }));
 
   // The limit counts the organization, and before the body is read.
@@ -231,6 +241,10 @@ export function createApp({
     express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES, inflate: false }), handle(async (req, res) => {
       res.status(201).json(await attachments.upload({
         membership: req.membership, invoiceId: req.params.invoiceId, form: req.body, contentType: req.get("content-type"), uploader: req.caller.user }, req.id));
+    }));
+  app.get("/v1/orgs/:orgId/invoices/:invoiceId/attachments", ...inOrganization("listAttachments"), validateQuery("cursor", "limit"),
+    handle(async (req, res) => {
+      res.json(await attachments.list({ membership: req.membership, invoiceId: req.params.invoiceId, filters: req.filters }));
     }));
   app.get("/v1/orgs/:orgId/attachments/:attachmentId", ...inOrganization("getAttachment"), handle(async (req, res) => {
     const link = await attachments.link({ membership: req.membership, attachmentId: req.params.attachmentId });
@@ -267,11 +281,48 @@ export function createApp({
       res.status(202).end();
     }));
 
+  app.get("/v1/orgs/:orgId/reports", ...inOrganization("listReports"), handle(async (req, res) => res.json(await reports.list(req))));
+  app.post("/v1/orgs/:orgId/reports", ...inOrganization("createReport"), json, validateBody("ReportWrite"), handle(async (req, res) => {
+    res.status(201).json(await reports.create({ membership: req.membership, fields: req.body, creator: req.caller.user }, req.id));
+  }));
+  app.patch("/v1/orgs/:orgId/reports/:reportId", ...inOrganization("updateReport"), json, validateBody("ReportWrite"), handle(async (req, res) => {
+    res.json(await reports.update({ membership: req.membership, reportId: req.params.reportId, fields: req.body, actor: actor(req) }, req.id));
+  }));
+  app.delete("/v1/orgs/:orgId/reports/:reportId", ...inOrganization("deleteReport"), handle(async (req, res) => {
+    await reports.remove({ membership: req.membership, reportId: req.params.reportId, actor: actor(req) }, req.id);
+    res.status(204).end();
+  }));
+  app.get("/v1/orgs/:orgId/reports/:reportId/latest", ...inOrganization("getReportOutput"), handle(async (req, res) => {
+    sendFile(res, await reports.output({ membership: req.membership, reportId: req.params.reportId }));
+  }));
+
+  app.get("/v1/orgs/:orgId/api-keys", ...inOrganization("listApiKeys"), handle(async (req, res) => res.json(await apiKeys.list(req))));
+  app.post("/v1/orgs/:orgId/api-keys", ...sensitive("createApiKey"), json, validateBody("ApiKeyCreate"), handle(async (req, res) => {
+    res.status(201).json(await apiKeys.create({ membership: req.membership, fields: req.body, creator: req.caller.user }, req.id));
+  }));
+  app.delete("/v1/orgs/:orgId/api-keys/:keyId", ...sensitive("revokeApiKey"), handle(async (req, res) => {
+    await apiKeys.revoke({ membership: req.membership, keyId: req.params.keyId, actor: actor(req) }, req.id);
+    res.status(204).end();
+  }));
+  app.post("/v1/oauth/token", limit("public-auth"), express.urlencoded({ extended: false, limit: "16kb" }), validateBody("TokenRequest"),
+    handle(async (req, res) => {
+      res.json(await apiKeys.issueToken({ authorization: req.get("authorization"), scope: req.body.scope }, req.id));
+    }));
+
+  app.post("/v1/orgs/:orgId/exports", ...inOrganization("createExport"), limitOrganization("expensive"), json, validateBody("ExportCreate"),
+    handle(async (req, res) => {
+      res.status(202).json(await exports.start(
+        { membership: req.membership, fields: req.body, requester: req.caller.user, apiKey: req.caller.apiKey }, req.id));
+    }));
+  app.get("/v1/orgs/:orgId/exports/:exportId", ...inOrganization("getExport"), handle(async (req, res) => {
+    res.json(await exports.get({ membership: req.membership, exportId: req.params.exportId, actor: actor(req) }, req.id));
+  }));
+
   // For payers, who have a link and no account (PAY-1).
   const payer = [limit("public-auth"), validateQuery(), refuseBody];
   app.get("/v1/pay/:payToken", ...payer, handle(async (req, res) => res.json(await payPage.view(req.params.payToken))));
   app.post("/v1/pay/:payToken/checkout", ...payer, handle(async (req, res) => res.json(await payPage.checkout(req.params.payToken, req.id))));
-  app.get("/v1/pay/:payToken/pdf", ...payer, handle(async (req, res) => sendPdf(res, await payPage.pdf(req.params.payToken, req.id))));
+  app.get("/v1/pay/:payToken/pdf", ...payer, handle(async (req, res) => sendFile(res, await payPage.pdf(req.params.payToken, req.id))));
   app.post("/v1/abuse-reports", limit("public-auth"), json, validateBody("AbuseReport"), handle(async (req, res) => {
     await payPage.report(req.body, req.id);
     res.status(202).end();

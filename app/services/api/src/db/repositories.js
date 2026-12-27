@@ -11,6 +11,10 @@ const CUSTOMER = `c.public_id AS "publicId", c.name, c.email, c.phone, c.address
 const CHECKOUT = `s.id, s.public_id AS "publicId", s.provider_session_id AS "providerSessionId", s.amount, s.currency, s.status,
   s.redirect_url AS "redirectUrl", s.expires_at <= now() AS "isOver"`;
 
+const API_KEY = `k.id, k.public_id AS "publicId", k.name, k.prefix, k.scopes, k.last_used_at AS "lastUsedAt", k.expires_at AS "expiresAt",
+  u.id AS "creatorId", u.public_id AS "creatorPublicId", u.display_name AS "creatorDisplayName"`;
+const ACTIVE_KEY = "k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())";
+
 const INVOICE = `i.id, i.public_id AS "publicId", i.number, i.status, i.currency, i.subtotal, i.tax, i.total,
   i.amount_paid AS "amountPaid", i.amount_credited AS "amountCredited", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
   i.notes, i.created_at AS "createdAt", u.public_id AS "creatorPublicId", u.display_name AS "creatorDisplayName",
@@ -346,6 +350,20 @@ export function createRepositories(query, { organizationId }) {
       },
     },
     payments: {
+      // `cursor` is the ID of the last one on the page before. What was given back is what
+      // the provider confirmed.
+      async list({ cursor = null, limit }) {
+        const { rows } = await query(
+          `SELECT p.public_id AS "publicId", i.public_id AS "invoicePublicId", p.amount, p.currency, p.status, p.created_at AS "createdAt",
+                  (SELECT coalesce(sum(r.amount), 0) FROM refunds r
+                    WHERE r.organization_id = $1 AND r.payment_id = p.id AND r.status = 'succeeded') AS "amountRefunded"
+             FROM payments p JOIN invoices i ON i.organization_id = $1 AND i.id = p.invoice_id
+            WHERE p.organization_id = $1
+              AND ($2::uuid IS NULL OR p.id > (SELECT q.id FROM payments q WHERE q.organization_id = $1 AND q.public_id = $2::uuid))
+            ORDER BY p.id LIMIT $3`,
+          [organizationId, cursor, limit]);
+        return rows;
+      },
       find: (paymentId) => first(
         `SELECT public_id AS "publicId", currency FROM payments WHERE organization_id = $1 AND public_id = $2`, [organizationId, paymentId]),
     },
@@ -406,6 +424,17 @@ export function createRepositories(query, { organizationId }) {
       },
     },
     attachments: {
+      // Without file_id: no answer names it (SC-ATT-1.3).
+      async list(invoiceId, { cursor = null, limit }) {
+        const { rows } = await query(
+          `SELECT a.public_id AS "publicId", a.file_name AS "fileName", a.content_type AS "contentType", a.size, a.created_at AS "createdAt"
+             FROM attachments a
+            WHERE a.organization_id = $1 AND a.invoice_id = $2 AND a.deleted_at IS NULL
+              AND ($3::uuid IS NULL OR a.id > (SELECT p.id FROM attachments p WHERE p.organization_id = $1 AND p.public_id = $3::uuid))
+            ORDER BY a.id LIMIT $4`,
+          [organizationId, invoiceId, cursor, limit]);
+        return rows;
+      },
       add: ({ invoiceId, fileId, fileName, contentType, size, uploadedBy }) => first(
         `INSERT INTO attachments (organization_id, invoice_id, file_id, file_name, content_type, size, uploaded_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -422,6 +451,109 @@ export function createRepositories(query, { organizationId }) {
         [organizationId, attachmentId]),
       async remove(attachmentId) {
         await query("DELETE FROM attachments WHERE organization_id = $1 AND public_id = $2 AND deleted_at IS NOT NULL", [organizationId, attachmentId]);
+      },
+    },
+    reports: {
+      async list() {
+        const { rows } = await query(
+          `SELECT r.public_id AS "publicId", r.name, r.definition,
+                  (SELECT max(n.finished_at) FROM report_runs n
+                    WHERE n.organization_id = $1 AND n.report_id = r.id AND n.status = 'done' AND n.requested_at >= r.updated_at) AS "lastRunAt"
+             FROM reports r WHERE r.organization_id = $1 ORDER BY r.id LIMIT 100`,
+          [organizationId]);
+        return rows;
+      },
+      async count() {
+        await lockOrganization();
+        const { count } = await first("SELECT count(*) AS count FROM reports WHERE organization_id = $1", [organizationId]);
+        return Number(count);
+      },
+      create: ({ name, definition, createdBy }) => first(
+        `INSERT INTO reports (organization_id, name, definition, created_by) VALUES ($1, $2, $3, $4)
+         RETURNING id, public_id AS "publicId", name, definition`,
+        [organizationId, name, JSON.stringify(definition), createdBy]),
+      find: (reportId) => first("SELECT id FROM reports WHERE organization_id = $1 AND public_id = $2", [organizationId, reportId]),
+      update: (reportId, { name, definition }) => first(
+        `UPDATE reports SET name = $3, definition = $4, updated_at = now() WHERE organization_id = $1 AND public_id = $2
+         RETURNING id, public_id AS "publicId", name, definition`,
+        [organizationId, reportId, name, JSON.stringify(definition)]),
+      // Its runs go with it. The files go when their time is up, and nothing links to them.
+      remove: (reportId) => first(
+        `DELETE FROM reports WHERE organization_id = $1 AND public_id = $2 RETURNING public_id AS "publicId"`, [organizationId, reportId]),
+      // Asks for a run of the definition as it is now. One that is under way may have read
+      // the old one, so it no longer counts. Create or update the report first: that locks it.
+      async startRun(id) {
+        await query(
+          `UPDATE report_runs SET status = 'cancelled', finished_at = now()
+            WHERE organization_id = $1 AND report_id = $2 AND status IN ('queued', 'running')`, [organizationId, id]);
+        const { publicId } = await first(
+          `INSERT INTO report_runs (organization_id, report_id) VALUES ($1, $2) RETURNING public_id AS "publicId"`, [organizationId, id]);
+        return publicId;
+      },
+      // Of the current definition: the last output there is, or else the run that will make
+      // it. Null if there is neither. The file store deletes a report after 90 days.
+      latestRun: (reportId) => first(
+        `SELECT n.public_id AS "publicId", n.status FROM report_runs n JOIN reports r ON r.organization_id = $1 AND r.id = n.report_id
+          WHERE n.organization_id = $1 AND r.public_id = $2 AND n.requested_at >= r.updated_at
+            AND (n.status IN ('queued', 'running') OR n.status = 'done' AND n.finished_at > now() - interval '89 days')
+          ORDER BY n.status = 'done' DESC, n.id DESC LIMIT 1`,
+        [organizationId, reportId]),
+    },
+    exports: {
+      create: ({ dataset, from = null, to = null, requestedBy, apiKeyId = null }) => first(
+        `INSERT INTO exports (organization_id, dataset, from_date, to_date, requested_by, api_key_id) VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING public_id AS "publicId", status`,
+        [organizationId, dataset, from, to, requestedBy, apiKeyId]),
+      // The file store deletes the file after 7 days.
+      find: (exportId) => first(
+        `SELECT public_id AS "publicId", status, dataset, status = 'done' AND finished_at > now() - interval '6 days 23 hours' AS "hasFile"
+           FROM exports WHERE organization_id = $1 AND public_id = $2`,
+        [organizationId, exportId]),
+    },
+    // This role can't read a key's hash. Comparing one is check_api_key's work.
+    apiKeys: {
+      async list() {
+        const { rows } = await query(
+          `SELECT ${API_KEY} FROM api_keys k JOIN users u ON u.id = k.created_by WHERE k.organization_id = $1 AND ${ACTIVE_KEY} ORDER BY k.id LIMIT 100`,
+          [organizationId]);
+        return rows;
+      },
+      // `today`: made in the last 24 hours, whatever became of them.
+      async count() {
+        await lockOrganization();
+        const { active, today } = await first(
+          `SELECT count(*) FILTER (WHERE ${ACTIVE_KEY}) AS active, count(*) FILTER (WHERE k.created_at > now() - interval '24 hours') AS today
+             FROM api_keys k WHERE k.organization_id = $1`,
+          [organizationId]);
+        return { active: Number(active), today: Number(today) };
+      },
+      create: ({ name, prefix, keyHash, scopes, expiresInDays = null, createdBy }) => first(
+        `INSERT INTO api_keys (organization_id, name, prefix, key_hash, scopes, created_by, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(days => $7::integer))
+         RETURNING public_id AS "publicId", name, prefix, scopes, last_used_at AS "lastUsedAt", expires_at AS "expiresAt"`,
+        [organizationId, name, prefix, keyHash, scopes, createdBy, expiresInDays]),
+      find: (keyId) => first(
+        `SELECT ${API_KEY} FROM api_keys k JOIN users u ON u.id = k.created_by WHERE k.organization_id = $1 AND k.public_id = $2`, [organizationId, keyId]),
+      // Null if it no longer works.
+      use: (keyId) => first(
+        `UPDATE api_keys AS k SET last_used_at = now() WHERE k.organization_id = $1 AND k.public_id = $2 AND ${ACTIVE_KEY} RETURNING k.scopes`,
+        [organizationId, keyId]),
+      revoke: (keyId) => first(
+        `UPDATE api_keys SET revoked_at = now() WHERE organization_id = $1 AND public_id = $2 AND revoked_at IS NULL RETURNING public_id AS "publicId"`,
+        [organizationId, keyId]),
+      // The IDs of the keys that one person created and that still work.
+      async createdBy(userId) {
+        const { rows } = await query(
+          `SELECT k.public_id AS "publicId" FROM api_keys k WHERE k.organization_id = $1 AND k.created_by = $2 AND ${ACTIVE_KEY}`, [organizationId, userId]);
+        return rows.map(({ publicId }) => publicId);
+      },
+      // All of theirs but those in `keep`. Returns the IDs.
+      async revokeCreatedBy(userId, keep = []) {
+        const { rows } = await query(
+          `UPDATE api_keys SET revoked_at = now()
+            WHERE organization_id = $1 AND created_by = $2 AND revoked_at IS NULL AND public_id <> ALL ($3::uuid[]) RETURNING public_id AS "publicId"`,
+          [organizationId, userId, keep]);
+        return rows.map(({ publicId }) => publicId);
       },
     },
     // This role can't read the salt that the signing secret is made from.

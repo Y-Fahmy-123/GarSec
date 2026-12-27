@@ -5,7 +5,7 @@ import { OutboundError } from "../http/safe-client.js";
 import { signedHeaders, signedLink } from "./signature.js";
 
 export const LINK_SECONDS = 5 * 60;
-const KINDS = new Set(["logos", "pdfs", "receipts"]);
+const KINDS = new Set(["logos", "pdfs", "receipts", "reports", "exports"]);
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 export function keyOf({ kind, organization, id }) {
@@ -38,8 +38,8 @@ export function createFileStore({ url, publicUrl, bucket, accessKey, secretKey }
     },
     // Check that the caller may see the file first: load its row through a tenant
     // repository. The browser saves the file and never shows it as a page.
-    link: (file, { type, name }) => signedLink({
-      target: `${publicUrl}/${bucket}/${keyOf(file)}`, seconds: LINK_SECONDS, accessKey, secretKey,
+    link: (file, { type, name, seconds = LINK_SECONDS }) => signedLink({
+      target: `${publicUrl}/${bucket}/${keyOf(file)}`, seconds, accessKey, secretKey,
       parameters: {
         "response-content-disposition": disposition(name),
         "response-content-type": type, "response-cache-control": "private, no-store" },

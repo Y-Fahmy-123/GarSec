@@ -2,9 +2,10 @@
 // with the people of the test plan: organizations Nile Design (A) and Delta
 // Foods (B), each with an owner, an accountant and a viewer, and Mona, an
 // accountant in both. Everyone gets in the way real people do.
-import { randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../src/app.js";
+import { createApiTokens } from "../../src/auth/api-tokens.js";
 import { createKeycloak } from "../../src/auth/keycloak.js";
 import { createTokenVerifier } from "../../src/auth/tokens.js";
 import { createPublicClient, createSafeClient, OutboundError } from "../../src/http/safe-client.js";
@@ -16,6 +17,7 @@ import { startDatabase } from "./database.js";
 import { seconds, startKeycloak } from "./keycloak.js";
 
 export const FILES = "https://files.duebird.test";
+export const API_ISSUER = "https://api.duebird.test";
 export const nile = { organizationName: "Nile Design", email: "owner@nile.test" };
 export const delta = { organizationName: "Delta Foods", email: "owner@delta.test" };
 
@@ -49,6 +51,8 @@ export async function startWorld({
   const state = { mailFails: false, jobsFail: false };
   // The mock provider itself, delivering its events to this API.
   const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret", "webhookSigningKey"].map((name) => [name, randomBytes(24).toString("hex")]));
+  const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const apiTokens = createApiTokens({ issuer: API_ISSUER, audience: keycloak.config.audience, signingKey });
   let base;
   const providerOrigin = () => `http://127.0.0.1:${mock.server.address().port}`;
   const mock = createMockProvider({
@@ -85,7 +89,8 @@ export async function startWorld({
       },
     },
     keycloak: createKeycloak(keycloak.config, http),
-    verifyToken: wrapVerifyToken(createTokenVerifier(keycloak.config, http)),
+    verifyToken: wrapVerifyToken(createTokenVerifier(keycloak.config, http, apiTokens)),
+    apiTokens,
     mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice"), moneyNotice: deliver("moneyNotice") },
     publicHttp,
     webhookSigningKey: secrets.webhookSigningKey,
@@ -166,7 +171,22 @@ export async function startWorld({
     return res.json; // the Member
   }
 
+  // An API key, and a token for it, the way an integration gets them.
+  async function addKey(org, scopes, { as = org.owner, ...fields } = {}) {
+    const res = await call("POST", `/v1/orgs/${org.id}/api-keys`, { token: await signIn(as, { mfaAge: 5 }), body: { name: "Integration", scopes, ...fields } });
+    if (res.status !== 201) throw new Error(`key: ${res.status} ${res.text}`);
+    return res.json;
+  }
+  const basic = ({ id, key }) => `Basic ${Buffer.from(`${id}:${key}`).toString("base64")}`;
+  const exchange = (key, form, headers = {}) => call("POST", "/v1/oauth/token", {
+    body: new URLSearchParams(form).toString(), headers: { "content-type": "application/x-www-form-urlencoded", authorization: basic(key), ...headers } });
+  async function tokenFor(key, scopes = key.scopes) {
+    const { json } = await exchange(key, { grant_type: "client_credentials", scope: scopes.join(" ") });
+    return json.access_token;
+  }
+
   return {
+    addKey, exchange, tokenFor, apiTokens, signingKey,
     app, db, keycloak, logs, mail, dns, state, jobs, stored, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
 
     // Everyone in the test plan. Resolves to { a, b }: { id, owner, accountant,

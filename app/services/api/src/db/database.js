@@ -72,6 +72,10 @@ export function createDatabase(pool) {
     resolveSsoOrganization: (publicId) => lookup("SELECT id FROM resolve_sso_organization($1) AS id", [publicId]),
     resolveInvite: (tokenHash) => lookup("SELECT id FROM resolve_invite($1) AS id", [tokenHash]),
 
+    // The organization of an API key that still works, or null.
+    checkApiKey: (keyId, keyHash) => lookup("SELECT id FROM check_api_key($1, $2) AS id", [keyId, keyHash]),
+    resolveApiKey: (keyId) => lookup("SELECT id FROM resolve_api_key($1) AS id", [keyId]),
+
     resolvePayLink: (tokenHash) => lookup("SELECT id FROM resolve_pay_link($1) AS id", [tokenHash]),
     resolveReportLink: (tokenHash) => lookup("SELECT id FROM resolve_report_link($1) AS id", [tokenHash]),
 
