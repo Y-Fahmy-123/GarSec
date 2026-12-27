@@ -2,7 +2,7 @@
 // ways of signing in that go through them.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { admin, APP, AUTH, FAKE_GITHUB, inbox, mailed, via } from "./environment.js";
+import { address, admin, API, APP, AUTH, FAKE_GITHUB, inbox, mailed, via } from "./environment.js";
 
 export const REDIRECT = `${APP}/callback`;
 const decode = (html) => html.replaceAll("&amp;", "&").replaceAll("&#x2F;", "/").replaceAll("&quot;", '"');
@@ -13,6 +13,7 @@ export function claimsOf(token) {
 
 export function createBrowser({ github } = {}) {
   const cookies = new Map();
+  const from = address(); // as the edge would report it, so browsers don't share limits
   const cookiesFor = (url) => [...cookies.values()].filter(({ path }) => new URL(url).pathname.startsWith(path))
     .map(({ name, value }) => `${name}=${value}`).join("; ");
 
@@ -21,7 +22,7 @@ export function createBrowser({ github } = {}) {
     for (let hop = 0; hop < 20; hop += 1) {
       const res = await fetch(via(url), {
         method: form ? "POST" : "GET", body: form && new URLSearchParams(form), redirect: "manual",
-        headers: { cookie: cookiesFor(url) },
+        headers: { cookie: cookiesFor(url), ...(new URL(url).port === new URL(API).port && { "x-forwarded-for": from }) },
       });
       for (const cookie of res.headers.getSetCookie()) {
         const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie);
@@ -83,7 +84,20 @@ export function createBrowser({ github } = {}) {
     return { ...result, token: body.access_token, refreshToken: body.refresh_token, expiresIn: body.expires_in };
   }
 
-  return { open, submit, start, finish };
+  // A request of the web app's script to the API, with this browser's cookies.
+  async function call(method, path, body) {
+    const res = await fetch(API + path, {
+      method, redirect: "manual", headers: { cookie: cookiesFor(API + path), origin: APP, "x-forwarded-for": from, ...(body && { "content-type": "application/json" }) }, body: body && JSON.stringify(body) });
+    for (const cookie of res.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie);
+      if (value) cookies.set(`/ ${name}`, { path: "/", name, value }); else cookies.delete(`/ ${name}`);
+    }
+    const text = await res.text();
+    return { status: res.status, json: text ? JSON.parse(text) : undefined };
+  }
+  const cookie = (name) => cookies.get(`/ ${name}`)?.value;
+
+  return { open, submit, start, finish, call, cookie };
 }
 
 export const titleOf = (page = "") => /id="kc-page-title"[^>]*>([\s\S]*?)</.exec(page)?.[1].trim() || /<title>([\s\S]*?)</.exec(page)?.[1].trim();
