@@ -37,7 +37,7 @@ jobs:
   test-containers:
     runs-on: build
     strategy:
-      matrix: { service: [worker, renderer] }
+      matrix: { service: [worker, renderer, web] }
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: test
@@ -54,6 +54,7 @@ jobs:
       keycloak-digest: ${{ steps.push.outputs.keycloak-digest }}
       worker-digest: ${{ steps.push.outputs.worker-digest }}
       renderer-digest: ${{ steps.push.outputs.renderer-digest }}
+      web-digest: ${{ steps.push.outputs.web-digest }}
       sms-provider-digest: ${{ steps.push.outputs.sms-provider-digest }}
       tax-provider-digest: ${{ steps.push.outputs.tax-provider-digest }}
       payment-provider-digest: ${{ steps.push.outputs.payment-provider-digest }}
@@ -69,6 +70,7 @@ jobs:
           build keycloak app/services/keycloak
           build worker app/services/worker
           build renderer app/services/renderer
+          build web app/services/web
           build tax-provider app/thirdparty/tax-provider
           build sms-provider app/thirdparty/sms-provider
           build payment-provider app/thirdparty/payment-provider
@@ -91,6 +93,7 @@ jobs:
           push keycloak keycloak-digest
           push worker worker-digest
           push renderer renderer-digest
+          push web web-digest
           push tax-provider tax-provider-digest
           push sms-provider sms-provider-digest
           push payment-provider payment-provider-digest
@@ -106,6 +109,7 @@ jobs:
           KEYCLOAK_DIGEST: ${{ steps.push.outputs.keycloak-digest }}
           WORKER_DIGEST: ${{ steps.push.outputs.worker-digest }}
           RENDERER_DIGEST: ${{ steps.push.outputs.renderer-digest }}
+          WEB_DIGEST: ${{ steps.push.outputs.web-digest }}
           TAX_PROVIDER_DIGEST: ${{ steps.push.outputs.tax-provider-digest }}
           SMS_PROVIDER_DIGEST: ${{ steps.push.outputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ steps.push.outputs.payment-provider-digest }}
@@ -129,6 +133,8 @@ jobs:
             --set worker.image.digest="$WORKER_DIGEST" \
             --set renderer.image.repository="$REGISTRY/duebird/renderer" \
             --set renderer.image.digest="$RENDERER_DIGEST" \
+            --set web.image.repository="$REGISTRY/duebird/web" \
+            --set web.image.digest="$WEB_DIGEST" \
             --set-string environment=staging \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig
