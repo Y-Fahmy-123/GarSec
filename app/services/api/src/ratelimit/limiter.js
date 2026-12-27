@@ -15,6 +15,11 @@ export const limits = {
   expensive: { max: 10, windowMs: HOUR },
   // Manual reminders. Text messages also have a daily limit, counted in the database.
   costly: { max: 300, windowMs: HOUR },
+  // Any address that tries staff routes, before anyone has looked at its cookie.
+  admin: { max: 300, windowMs: MINUTE },
+  // Not a limit: how many organizations one staff member opens in an hour before someone
+  // should ask why (ADR-008).
+  "staff-volume": { max: 30, windowMs: HOUR },
   "webhook-in": { max: 600, windowMs: MINUTE },
   // The threshold for the signup flow, on top of its `public-auth` class.
   signup: { max: 5, windowMs: HOUR },
@@ -58,8 +63,19 @@ export function createRateLimiter({ store, log }) {
     limit: (name) => enforce(name, (req) => {
       const { session } = req;
       return name === "standard" && session
-        ? `user:${session.provider ? "sso" : "direct"}:${session.subject}` : clientKey(req);
+        ? `user:${session.view ? "staff" : session.provider ? "sso" : "direct"}:${session.subject}` : clientKey(req);
     }),
+    // After `requireStaff`. Staff belong to no organization, so they're counted one by one.
+    limitStaff: (name) => enforce(name, (req) => `user:staff:${req.staff.subject}`),
+    async watchStaff(req, _res, next) {
+      try {
+        const hit = await count(req, "staff-volume", `staff:${req.staff.subject}`);
+        if (hit) log("admin.unusual_volume", { alert: true, requestId: req.id, staff: req.staff.subject, count: hit.count });
+        return next();
+      } catch (error) {
+        return next(error);
+      }
+    },
     // Counts the organization, so it goes after `authorize`: strangers can't use
     // up an organization's allowance.
     limitOrganization: (name) => enforce(name, (req) => `org:${req.membership.organizationId}`),

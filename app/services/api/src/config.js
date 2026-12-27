@@ -74,6 +74,15 @@ export function loadConfig(env = process.env) {
   const issuer = env.KEYCLOAK_ISSUER || `${keycloakUrl}/realms/${realm}`;
   if (!issuer.endsWith(`/realms/${realm}`)) throw new Error("KEYCLOAK_ISSUER must end in /realms/ and KEYCLOAK_REALM");
   const appUrl = required("APP_URL").replace(/\/+$/, "");
+  // Exactly one origin may use the API with a cookie (SC-WEB-1.1), so it can't be a pattern
+  // or carry a path.
+  if (!/^https?:\/\/[a-z0-9.-]+(?::\d+)?$/.test(appUrl)) throw new Error("APP_URL must be an origin, such as https://app.duebird.test");
+  const apiUrl = new URL(required("API_URL")).origin;
+  const staffRealm = required("KEYCLOAK_STAFF_REALM");
+  const staffIssuer = `${issuer.slice(0, -realm.length)}${staffRealm}`;
+  const staffEmailDomain = required("STAFF_EMAIL_DOMAIN").toLowerCase();
+  if (!/^[a-z0-9.-]+\.[a-z]+$/.test(staffEmailDomain)) throw new Error("STAFF_EMAIL_DOMAIN must be a domain, such as duebird.test");
+  if (new Set([realm, ssoRealm, staffRealm]).size !== 3) throw new Error("customers, single sign-on and staff each need a realm of their own");
   return {
     port: Number(env.PORT || 8080),
     databaseUrl: withPassword(required("DATABASE_URL"), required("DATABASE_PASSWORD")),
@@ -91,9 +100,17 @@ export function loadConfig(env = process.env) {
     // name the client in X-Forwarded-For; when empty, the header is ignored.
     trustedProxies: trustedProxies(env.TRUSTED_PROXIES),
     mail: { host: required("SMTP_HOST"), port: Number(required("SMTP_PORT")), from: required("SMTP_FROM"), appUrl },
+    appUrl,
+    apiUrl,
+    // The clients that sign people in with a browser (auth/sign-in.js).
+    signIn: {
+      memberSecret: required("KEYCLOAK_WEB_CLIENT_SECRET"),
+      staffSecret: required("KEYCLOAK_STAFF_CLIENT_SECRET"),
+    },
     keycloak: {
       url: keycloakUrl,
       appUrl,
+      staff: { realm: staffRealm, issuer: staffIssuer, audience: "duebird-admin", emailDomain: staffEmailDomain },
       direct: { realm, issuer },
       sso: { realm: ssoRealm, issuer: `${issuer.slice(0, -realm.length)}${ssoRealm}` },
       audience: required("KEYCLOAK_AUDIENCE"),

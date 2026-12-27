@@ -19,7 +19,11 @@ export class InvalidTokenError extends Error {
 // The name of an organization's provider in the duebird-sso realm.
 export const providerAlias = (organizationPublicId) => `org-${organizationPublicId}`;
 
-export function createTokenVerifier({ url, audience, direct, sso }, http) {
+export const createTokenVerifier = ({ url, audience, direct, sso }, http) =>
+  createVerifier({ url, audience, realms: [[direct, readDirect], [sso, readSso]] }, http);
+
+// `realms`: pairs of { realm, issuer } and what to read from that realm's tokens.
+export function createVerifier({ url, audience, realms: accepted }, http) {
   const keysOf = ({ realm }) => createRemoteJWKSet(
     new URL(`${url}/realms/${encodeURIComponent(realm)}/protocol/openid-connect/certs`), {
       [customFetch]: async (target) => {
@@ -27,10 +31,7 @@ export function createTokenVerifier({ url, audience, direct, sso }, http) {
         return new Response(text, { status });
       },
     });
-  const realms = new Map([
-    [direct.issuer, { keys: keysOf(direct), read: readDirect }],
-    [sso.issuer, { keys: keysOf(sso), read: readSso }],
-  ]);
+  const realms = new Map(accepted.map(([realm, read]) => [realm.issuer, { keys: keysOf(realm), read }]));
 
   // Resolves to who signed in and how:
   // { subject, email, signedInAt, mfa, provider }. `provider` is the public ID of

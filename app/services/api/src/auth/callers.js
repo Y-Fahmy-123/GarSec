@@ -47,8 +47,22 @@ export function createCallerResolver({ database, domains }) {
     });
   }
 
+  // Staff who see the product as a member (ADR-008): that member's role, looked up now, in
+  // the one organization that was asked for, whatever else the person belongs to
+  // (SC-ADM-2.3). Over once the person is no longer a member.
+  const resolveView = ({ view: { organizationId, userPublicId } }) =>
+    database.withOrganization({ organizationId }, async ({ organization, members }) => {
+      const member = await members.findByPublicUser(userPublicId);
+      if (!member) throw new InvalidTokenError("no_longer_a_member");
+      const { publicId, name } = await organization.get();
+      const scope = { organizationId, organizationPublicId: publicId };
+      return {
+        user: { id: String(member.userId), publicId: member.userPublicId, email: member.email, displayName: member.displayName },
+        memberships: [Object.freeze({ ...scope, organizationName: name, role: member.role })], scope };
+    });
+
   return async function resolveCaller(session) {
-    const caller = session.provider ? await resolveSso(session) : await resolveDirect(session);
+    const caller = session.view ? await resolveView(session) : session.provider ? await resolveSso(session) : await resolveDirect(session);
     // `scope`: the only organization this session may ever act in, or null.
     return Object.freeze({ session, scope: null, ...caller });
   };

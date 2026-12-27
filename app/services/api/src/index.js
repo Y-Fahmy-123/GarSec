@@ -1,7 +1,9 @@
 // Entry point: reads the configuration, connects the parts, and listens.
 import { createApp } from "./app.js";
 import { createKeycloak } from "./auth/keycloak.js";
+import { createStaffTokenVerifier } from "./auth/staff-tokens.js";
 import { createTokenVerifier } from "./auth/tokens.js";
+import { signInWays } from "./auth/ways.js";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
 import { createPaymentEvents } from "./db/payment-events.js";
@@ -29,6 +31,8 @@ const filesHttp = createSafeClient({ allowedOrigins: [config.files.url], interna
 const rateLimitStore = createRedisStore(config.redisUrl);
 const jobs = createPublisher(config.jobsRedisUrl);
 
+const verifyToken = createTokenVerifier(config.keycloak, keycloakHttp);
+
 const app = createApp({
   database,
   paymentEvents: createPaymentEvents(paymentsPool),
@@ -37,7 +41,11 @@ const app = createApp({
   files: createFileStore(config.files, filesHttp),
   jobs,
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
-  verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),
+  verifyToken,
+  sessionStore: rateLimitStore, // the same instance (ADR-004)
+  signInWays: signInWays(config, { verifyToken, verifyStaffToken: createStaffTokenVerifier(config.keycloak, keycloakHttp) }),
+  appUrl: config.appUrl,
+  staffEmailDomain: config.keycloak.staff.emailDomain,
   mailer: createMailer(config.mail),
   publicHttp: createPublicClient(),
   webhookSigningKey: config.webhookSigningKey,

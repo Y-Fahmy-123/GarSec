@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
+import { createAccount } from "./account/account.js";
 import { createCallerResolver } from "./auth/callers.js";
 import { createAuth } from "./auth/middleware.js";
 import { isApiToken } from "./auth/policy.js";
+import { createSessions } from "./auth/sessions.js";
+import { createSignIn } from "./auth/sign-in.js";
 import { createValidator, refuseBody, requireIdempotencyKey, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
 import { createAttachments, MAX_UPLOAD_BYTES } from "./files/attachments.js";
 import { createDocuments } from "./files/documents.js";
+import { cors, securityHeaders } from "./http/headers.js";
 import { OutboundError } from "./http/safe-client.js";
 import { createCreditNotes } from "./invoices/credit-notes.js";
 import { createInvoices } from "./invoices/invoices.js";
@@ -22,6 +26,8 @@ import { createRateLimiter } from "./ratelimit/limiter.js";
 import { createReminders } from "./reminders/reminders.js";
 import { createDomains } from "./sso/domains.js";
 import { createSsoSettings } from "./sso/settings.js";
+import { createAuditLog } from "./staff/audit-log.js";
+import { createBackoffice } from "./staff/backoffice.js";
 import { createWebhookEndpoints } from "./webhooks/endpoints.js";
 
 const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
@@ -29,13 +35,14 @@ const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
   database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, mailer, publicHttp, webhookSigningKey, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
-  decide, taxRate, log = defaultLog, version = "dev", environment = "local",
+  sessionStore, signInWays, appUrl, staffEmailDomain, now, decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
   app.enable("strict routing");
   app.set("trust proxy", trustedProxies);
+  app.use(securityHeaders, cors(appUrl));
 
   // Sent after the change, by the mailer's method of that name.
   const toOwners = (notice) => (membership, change, requestId) => {
@@ -62,10 +69,15 @@ export function createApp({
   const webhookEndpoints = createWebhookEndpoints({ database, publicHttp, signingKey: webhookSigningKey, log });
   const reminders = createReminders({ database, jobs, log });
   const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
-  const { identify, authenticate, authorize, authorizeGrant } = createAuth({
-    verifyToken, resolveCaller: createCallerResolver({ database, domains }), log, decide,
+  const account = createAccount({ database, appUrl });
+  const auditLog = createAuditLog({ database });
+  const sessions = createSessions({ store: sessionStore, appOrigin: appUrl, now });
+  const signIn = createSignIn({ store: sessionStore, sessions, keycloak, ways: signInWays, log });
+  const backoffice = createBackoffice({ database, sessions, staffEmailDomain, log, now });
+  const { identify, authenticate, authorize, authorizeGrant, recordSelf, requireMember, requireStaff } = createAuth({
+    verifyToken, resolveCaller: createCallerResolver({ database, domains }), sessions, recordView: backoffice.recordView, log, decide, now,
   });
-  const { limit, limitOrganization, limitToken, withinEmailLimit } = createRateLimiter({ store: rateLimitStore, log });
+  const { limit, limitOrganization, limitStaff, limitToken, watchStaff, withinEmailLimit } = createRateLimiter({ store: rateLimitStore, log });
 
   app.use((req, res, next) => {
     req.id = randomUUID();
@@ -81,7 +93,7 @@ export function createApp({
 
   const json = express.json({ limit: "16kb" });
   const invoiceJson = express.json({ limit: "1mb" }); // 200 line items don't fit in less (SC-X.17)
-  app.use("/v1", (_req, res, next) => {
+  app.use(["/v1", "/internal"], (_req, res, next) => {
     res.set("cache-control", "no-store");
     next();
   });
@@ -104,7 +116,18 @@ export function createApp({
     res.status(201).json({ id: publicId, name, createdAt });
   }));
 
-  app.get("/v1/me", ...signedIn, handle(async (req, res) => res.json(members.describe(req.caller))));
+  // Signing in with a browser. Without a session these are all there is to ask for.
+  app.get("/v1/auth/sign-in", limit("public-auth"), validateQuery("organization"), handle(async (req, res) => {
+    const { organization } = req.filters;
+    await signIn.start(organization ? "sso" : "member", res, { organization });
+  }));
+  app.get("/v1/auth/callback", limit("public-auth"), handle((req, res) => signIn.finish(["member", "sso"], req, res)));
+  app.post("/v1/auth/logout", limit("standard"), requireMember, refuseBody, handle(async (req, res) => {
+    await signIn.signOut(res, req.member, req.id);
+    res.status(204).end();
+  }));
+
+  app.get("/v1/me", ...signedIn, recordSelf, handle(async (req, res) => res.json(members.describe(req.caller))));
 
   app.get("/v1/orgs/:orgId", ...inOrganization("getOrg"), handle(async (req, res) => {
     const organization = await database.withOrganization(req.membership, (repositories) => repositories.organization.get());
@@ -117,6 +140,12 @@ export function createApp({
       await documents.uploadLogo({ membership: req.membership, bytes: req.body, actor: actor(req) }, req.id);
       res.status(204).end();
     }));
+
+  app.get("/v1/orgs/:orgId/audit-events", ...inOrganization("listAuditEvents"), validateQuery("cursor", "limit"), handle(async (req, res) => {
+    res.json(await auditLog.list(req));
+  }));
+  app.get("/v1/orgs/:orgId/account", ...inOrganization("getAccount"), handle(async (req, res) => res.json(await account.get(req))));
+  app.get("/v1/orgs/:orgId/referrals", ...inOrganization("getReferrals"), handle(async (req, res) => res.json(await account.referrals(req))));
 
   app.get("/v1/orgs/:orgId/members", ...inOrganization("listMembers"), handle(async (req, res) => {
     res.json(await members.list(req));
@@ -283,6 +312,35 @@ export function createApp({
       await receivePaymentEvent({ rawBody: req.body, signature: req.get("provider-signature") }, req.id);
       res.status(204).end();
     }));
+
+  // --- Staff (ADR-008) ---
+
+  app.get("/internal/staff/sign-in", limit("public-auth"), validateQuery(), handle((_req, res) => signIn.start("staff", res)));
+  app.get("/internal/staff/callback", limit("public-auth"), handle((req, res) => signIn.finish(["staff"], req, res)));
+  // Everything under /internal/admin, whether or not there is such a route. The edge sends
+  // nobody here from outside the staff network, and this doesn't rely on that (SC-ADM-1.1).
+  app.use("/internal/admin", limit("admin"), requireStaff);
+  const staffRequest = (req) => ({ staff: req.staff, ip: req.ip, requestId: req.id });
+  app.get("/internal/admin/orgs", limitStaff("standard"), validateQuery("q"), handle(async (req, res) => {
+    res.json(await backoffice.search({ q: req.filters.q, ...staffRequest(req) }));
+  }));
+  app.get("/internal/admin/orgs/:orgId", limitStaff("standard"), validatePath, watchStaff, handle(async (req, res) => {
+    res.json(await backoffice.view({ organizationPublicId: req.params.orgId, ...staffRequest(req) }));
+  }));
+  app.post("/internal/admin/orgs/:orgId/impersonate", limitStaff("sensitive"), validatePath, json, validateBody("ImpersonationStart"), watchStaff,
+    handle(async (req, res) => {
+      res.json(await backoffice.impersonate({ organizationPublicId: req.params.orgId, ...req.body, res, ...staffRequest(req) }));
+    }));
+  app.delete("/internal/admin/impersonation", limitStaff("standard"), handle(async (req, res) => {
+    await backoffice.endImpersonation({ res, ...staffRequest(req) });
+    res.status(204).end();
+  }));
+  app.get("/internal/admin/jobs", limitStaff("standard"), validateQuery(), handle(async (req, res) => res.json(await backoffice.jobs(staffRequest(req)))));
+  app.post("/internal/admin/logout", limitStaff("standard"), refuseBody, handle(async (req, res) => {
+    if (req.staff.impersonation) await backoffice.endImpersonation(staffRequest(req));
+    await signIn.signOut(res, req.staff, req.id);
+    res.status(204).end();
+  }));
 
   app.use((_req, _res, next) => next(notFound()));
 

@@ -12,6 +12,7 @@ const env = {
   PAYMENT_PROVIDER_URL: "https://api.provider.test", PAYMENT_CHECKOUT_URL: "https://checkout.provider.test", PAYMENT_CHECKOUT_KEY: "x",
   FILES_URL: "http://files:9000", FILES_PUBLIC_URL: "https://files.duebird.test", FILES_BUCKET: "duebird", FILES_PASSWORD: "x",
   PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)}, ${"b".repeat(32)}`,
+  API_URL: "https://api.duebird.test", KEYCLOAK_STAFF_REALM: "duebird-staff", KEYCLOAK_WEB_CLIENT_SECRET: "x", KEYCLOAK_STAFF_CLIENT_SECRET: "x", STAFF_EMAIL_DOMAIN: "duebird.test",
   WEBHOOK_SIGNING_KEY: "k".repeat(32), APP_URL: "https://app.duebird.test", SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_FROM: "no-reply@duebird.test",
 };
 
@@ -45,4 +46,13 @@ test("the API doesn't start with the key that reads payments, a short webhook se
     [{ PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)},b` }, /PAYMENT_WEBHOOK_SECRETS/], [{ WEBHOOK_SIGNING_KEY: "short" }, /WEBHOOK_SIGNING_KEY/], [{ PAYMENT_PROVIDER_URL: "http://mock:8080" }, /https/],
   ]) assert.throws(() => loadConfig({ ...env, ...change }), message);
   assert.equal(loadConfig({ ...env, PAYMENT_PROVIDER_URL: "http://mock:8080", PAYMENT_PROVIDER_IS_MOCK: "true" }).payments.isMock, true);
+});
+
+test("the web app is one exact origin, and staff have a realm of their own (SC-WEB-1.1, ADR-005)", () => {
+  assert.equal(loadConfig(env).appUrl, "https://app.duebird.test");
+  for (const APP_URL of ["*", "https://*.duebird.test", "https://app.duebird.test/app", "app.duebird.test", "null", "https://app.duebird.test,https://evil.test"]) {
+    assert.throws(() => loadConfig({ ...env, APP_URL }), /APP_URL/, APP_URL);
+  }
+  for (const KEYCLOAK_STAFF_REALM of ["duebird", "duebird-sso"]) assert.throws(() => loadConfig({ ...env, KEYCLOAK_STAFF_REALM }), /realm of their own/);
+  for (const STAFF_EMAIL_DOMAIN of ["@duebird.test", "test", "*", "a b.test"]) assert.throws(() => loadConfig({ ...env, STAFF_EMAIL_DOMAIN }), /STAFF_EMAIL_DOMAIN/, STAFF_EMAIL_DOMAIN);
 });

@@ -6,7 +6,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../src/app.js";
 import { createKeycloak } from "../../src/auth/keycloak.js";
+import { createStaffTokenVerifier } from "../../src/auth/staff-tokens.js";
 import { createTokenVerifier } from "../../src/auth/tokens.js";
+import { signInWays } from "../../src/auth/ways.js";
 import { createPublicClient, createSafeClient, OutboundError } from "../../src/http/safe-client.js";
 import { createFileStore } from "../../src/files/store.js";
 import { createProvider } from "../../src/payments/provider.js";
@@ -15,6 +17,7 @@ import { createMockProvider, sign } from "../../../../thirdparty/payment-provide
 import { startDatabase } from "./database.js";
 import { seconds, startKeycloak } from "./keycloak.js";
 
+export const STAFF_ID = "5a5a5a5a-0000-4000-8000-00000000000a";
 export const FILES = "https://files.duebird.test";
 export const nile = { organizationName: "Nile Design", email: "owner@nile.test" };
 export const delta = { organizationName: "Delta Foods", email: "owner@delta.test" };
@@ -32,12 +35,27 @@ export function memoryStore(now = Date.now) {
   };
 }
 
+// The same for sessions.
+export function memorySessions(now = Date.now) {
+  const entries = new Map();
+  const live = (key) => { const entry = entries.get(key); return entry && entry.endsAt > now() ? entry : null; };
+  return {
+    entries,
+    get: async (key) => live(key)?.value ?? null,
+    set: async (key, value, ttlMs) => { entries.set(key, { value, endsAt: now() + ttlMs }); },
+    touch: async (key, ttlMs) => { const entry = live(key); if (entry) entry.endsAt = now() + ttlMs; },
+    take: async (key) => { const value = live(key)?.value ?? null; entries.delete(key); return value; },
+    remove: async (key) => { entries.delete(key); },
+  };
+}
+export const APP_ORIGIN = "https://app.duebird.test";
+
 // Tests about something else share one IP and would run into the limits.
 const unlimited = { hit: async () => ({ count: 1, resetMs: 1 }) };
 
 export async function startWorld({
   wrapDatabase = (database) => database, rateLimitStore = unlimited, trustedProxies, decide, taxRate,
-  publicHttp = createPublicClient(), wrapVerifyToken = (verify) => verify,
+  publicHttp = createPublicClient(), wrapVerifyToken = (verify) => verify, now, sessionStore = memorySessions(now),
 } = {}) {
   const [db, keycloak] = await Promise.all([startDatabase(), startKeycloak()]);
   const http = createSafeClient({ allowedOrigins: [keycloak.config.url], internal: true });
@@ -61,7 +79,11 @@ export async function startWorld({
     if (state.mailFails) throw new Error("mail server down");
     mail.push({ kind, ...message });
   };
+  const verifyToken = createTokenVerifier(keycloak.config, http);
   const app = createApp({
+    sessionStore, now, appUrl: APP_ORIGIN, staffEmailDomain: keycloak.config.staff.emailDomain,
+    signInWays: signInWays({ keycloak: keycloak.config, signIn: { memberSecret: "test", staffSecret: "test" }, appUrl: APP_ORIGIN, apiUrl: "https://api.duebird.test" },
+      { verifyToken, verifyStaffToken: createStaffTokenVerifier(keycloak.config, http) }),
     database: wrapDatabase(db.database),
     paymentEvents: db.paymentEvents,
     webhookSecrets: [randomBytes(24).toString("hex"), secrets.webhookSecret], // two, as during a rotation
@@ -85,7 +107,7 @@ export async function startWorld({
       },
     },
     keycloak: createKeycloak(keycloak.config, http),
-    verifyToken: wrapVerifyToken(createTokenVerifier(keycloak.config, http)),
+    verifyToken: wrapVerifyToken(verifyToken),
     mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice"), moneyNotice: deliver("moneyNotice") },
     publicHttp,
     webhookSigningKey: secrets.webhookSigningKey,
@@ -144,6 +166,35 @@ export async function startWorld({
   const signInThrough = (orgId, email, { subject = `${orgId}:${email}`, at = seconds(1), ...claims } = {}) => keycloak.sign({
     realm: "duebird-sso", claims: { sub: subject, email, email_verified: false, identity_provider: `org-${orgId}`, auth_time: at, ...claims } });
 
+  // A browser with its cookies. Everything it sends comes from the web app, unless told
+  // otherwise.
+  function browser() {
+    const cookies = new Map();
+    const go = async (method, path, { headers, ...options } = {}) => {
+      const res = await call(method, path, { ...options, headers: { origin: APP_ORIGIN, ...(cookies.size && { cookie: [...cookies].map((pair) => pair.join("=")).join("; ") }), ...headers } });
+      for (const line of res.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(line);
+        if (value) cookies.set(name, value); else cookies.delete(name);
+      }
+      return res;
+    };
+    // All the way through Keycloak. `token` is what it answers with.
+    const signIn = async (start, token) => {
+      const { headers } = await go("GET", start);
+      const back = new URL(keycloak.approve(headers.get("location"), await token));
+      return go("GET", back.pathname + back.search);
+    };
+    return { cookies, go, signIn };
+  }
+  const staffToken = ({ email = "sara@duebird.test", name = "Sara Staff", sub = STAFF_ID, ...claims } = {}, options = {}) => keycloak.sign({
+    realm: "duebird-staff", ...options, claims: { sub, aud: "duebird-admin", email, name, acr: "passkey", auth_time: seconds(), ...claims } });
+  async function staffBrowser(claims) {
+    const staff = browser();
+    const res = await staff.signIn("/internal/staff/sign-in", staffToken(claims));
+    if (!staff.cookies.has("__Host-duebird_staff")) throw new Error(`staff: ${res.status} ${res.headers.get("location")}`);
+    return staff;
+  }
+
   async function signUp({ email, organizationName }) {
     const before = mail.length;
     const res = await call("POST", "/v1/signup", { body: { email, organizationName } });
@@ -167,6 +218,7 @@ export async function startWorld({
   }
 
   return {
+    browser, staffToken, staffBrowser, sessionStore,
     app, db, keycloak, logs, mail, dns, state, jobs, stored, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
 
     // Everyone in the test plan. Resolves to { a, b }: { id, owner, accountant,
