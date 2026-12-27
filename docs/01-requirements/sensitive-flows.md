@@ -44,6 +44,8 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 
 **Added in sprint 6:** 200 text messages in 24 hours for each organization, whether a person or the schedule sends them. A request that doesn't fit in what is left sends nothing, and email still works. Support gets an alert at 160 and at every refusal. Two numbers that this document didn't have: **300 manual reminders an hour** (`costly`), so the daily limit stays reachable at month-end, and extra recipients count towards the 20 addresses a new organization may write to in a day (SC-INV-2.2, as RA-006 assumes). Uploads are limited to 10 an hour (`expensive`).
 
+**Added in sprint 7:** 10 new API keys in 24 hours for each organization, with an email to the owners whenever one is refused. Exports and uploads share the 10 an hour (`expensive`). Three numbers that this document didn't have: 50 active API keys, 50 saved reports, and 20 MB for one report or export. `issueToken` is limited by address only: 5 an hour for each key would stop an integration that runs more than one process.
+
 ## Rules that apply to every flow
 
 - Limits are enforced on the server and checked inside the same transaction as the action they limit, so parallel requests can't slip past them.

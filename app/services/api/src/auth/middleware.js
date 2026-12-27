@@ -2,20 +2,22 @@
 //
 //   identify, limit("standard"), authenticate, authorize("<operationId>")
 //
+// Outside one, `authenticatePerson` takes the place of the last two.
+//
 // and its handler takes the organization only from `req.membership`, never from
 // the request itself. The rules are in policy.js. ADR-003 plans to move them to
 // OPA; `authorize` is the only place that would change.
 import { mfaRequired, notFound, unauthorized, unavailable } from "../errors.js";
-import { decide as decideFromTable, grantNeedsFreshMfa, hasFreshMfa } from "./policy.js";
+import { decide as decideFromTable, grantNeedsFreshMfa, hasFreshMfa, isApiToken } from "./policy.js";
 import { InvalidTokenError } from "./tokens.js";
 
 const POLICY_TIMEOUT_MS = 250; // ADR-003
-const DECISIONS = new Set(["allow", "not_found", "mfa_required"]);
+const DECISIONS = new Set(["allow", "not_found", "mfa_required", "unauthorized"]);
 const BEARER = /^Bearer ([A-Za-z0-9._-]+)$/i;
 
 export function createAuth({ verifyToken, resolveCaller, log, decide = decideFromTable }) {
   // Puts one question to the policy. An error, no answer in time or an answer
-  // that isn't one of the three throws, and the request is refused (SC-X.2).
+  // that isn't one of those above throws, and the request is refused (SC-X.2).
   async function ask(question) {
     let timer;
     const timeout = new Promise((_resolve, reject) => {
@@ -39,6 +41,16 @@ export function createAuth({ verifyToken, resolveCaller, log, decide = decideFro
     return next(unavailable(error));
   }
 
+  async function authenticate(req, _res, next) {
+    if (!req.session) return refuse(req, next, req.sessionError ?? new InvalidTokenError("not_identified"));
+    try {
+      req.caller = await resolveCaller(req.session);
+      return next();
+    } catch (error) {
+      return refuse(req, next, error);
+    }
+  }
+
   return {
     // Reads the token, so the rate limit can count the person. Refusing a bad
     // one is left to `authenticate`, after the limit has counted the request.
@@ -53,24 +65,24 @@ export function createAuth({ verifyToken, resolveCaller, log, decide = decideFro
       return next();
     },
 
-    async authenticate(req, _res, next) {
-      if (!req.session) return refuse(req, next, req.sessionError ?? new InvalidTokenError("not_identified"));
-      try {
-        req.caller = await resolveCaller(req.session);
-        return next();
-      } catch (error) {
-        return refuse(req, next, error);
-      }
-    },
+    // People and API tokens. Only in front of `authorize`, which knows what a token may do.
+    authenticate,
 
-    // Not a member, not the right role and no such organization all look the
-    // same: 404 (SC-X.1).
+    // People only, for operations that no policy covers because they aren't inside an
+    // organization.
+    authenticatePerson: (req, res, next) => (isApiToken(req.session)
+      ? refuse(req, next, new InvalidTokenError("api_token_not_accepted")) : authenticate(req, res, next)),
+
+    // Not a member, not the right role or scope and no such organization all look
+    // the same: 404 (SC-X.1). The wrong kind of credential is a 401, whatever the
+    // organization.
     authorize(operation) {
       return async function enforcePolicy(req, _res, next) {
         const membership = req.caller.memberships.find((entry) => entry.organizationPublicId === req.params.orgId);
         let decision = "not_found";
         try {
-          if (membership) decision = await ask({ operation, role: membership.role, session: req.session });
+          if (membership || isApiToken(req.session)) decision = await ask({ operation, role: membership?.role ?? null, session: req.session });
+          if (decision === "allow" && !membership) decision = "not_found";
         } catch (error) {
           return refuse(req, next, error);
         }
@@ -79,12 +91,16 @@ export function createAuth({ verifyToken, resolveCaller, log, decide = decideFro
           // For an operation that carries out others, such as bulkInvoices.
           req.allows = async (other) =>
             await ask({ operation: other, role: membership.role, session: req.session }).catch((error) => { throw unavailable(error); }) === "allow";
+          // The person in every other event is the one who created the key. This says
+          // that it was the key.
+          if (req.caller.apiKey) log("api_key.used", { requestId: req.id, operation, apiKeyId: req.caller.apiKey.publicId, organizationId: membership.organizationPublicId });
           return next();
         }
         log("authz.refused", {
-          requestId: req.id, operation, reason: decision, userId: req.caller.user?.publicId, organizationId: membership?.organizationPublicId,
+          requestId: req.id, operation, reason: decision, userId: req.caller.user?.publicId, apiKeyId: req.caller.apiKey?.publicId,
+          organizationId: membership?.organizationPublicId,
         });
-        return next(decision === "mfa_required" ? mfaRequired() : notFound());
+        return next({ mfa_required: mfaRequired, unauthorized }[decision]?.() ?? notFound());
       };
     },
 

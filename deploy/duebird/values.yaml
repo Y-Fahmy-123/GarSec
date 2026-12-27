@@ -90,6 +90,9 @@ keycloak:
 # keycloak.appUrl in the duebird-data chart.
 appUrl: ""
 
+# This API's own address. The tokens it signs name it as their issuer. Set per environment.
+apiUrl: ""
+
 # Where payers open an invoice, for links in email. Set per environment.
 payUrl: ""
 

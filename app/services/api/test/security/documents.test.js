@@ -174,7 +174,7 @@ test("another organization's PDF can't be reached by its ID (SC-ATT-1.3)", async
 test("a storage key is a known kind and two IDs", () => {
   const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
   assert.equal(keyOf({ kind: "pdfs", organization: id, id }), `pdfs/${id}/${id}`);
-  for (const file of [{ kind: "exports", organization: id, id }, { kind: "pdfs", organization: "..", id }, { kind: "pdfs", organization: id, id: `${id}/../x` },
+  for (const file of [{ kind: "backups", organization: id, id }, { kind: "pdfs", organization: "..", id }, { kind: "pdfs", organization: id, id: `${id}/../x` },
     { kind: "pdfs", organization: id, id: "logo.png" }, { kind: "constructor", organization: id, id }]) assert.throws(() => keyOf(file), TypeError);
 });
 

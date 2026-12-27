@@ -65,6 +65,10 @@ spec:
             - name: FILES_PUBLIC_URL
               value: {{ required "files.publicUrl is required" .Values.files.publicUrl | quote }}
             {{- include "duebird.secretEnv" (list "FILES_PASSWORD" "files-api-password") | nindent 12 }}
+            # Signs the public API's tokens, which name this address as their issuer.
+            - name: API_URL
+              value: {{ required "apiUrl is required" .Values.apiUrl | quote }}
+            {{- include "duebird.secretEnv" (list "API_TOKEN_SIGNING_KEY" "signing-key") | nindent 12 }}
             # Endpoints' signing secrets are made from it, here and in worker-general.
             {{- include "duebird.secretEnv" (list "WEBHOOK_SIGNING_KEY" "webhook-signing-key") | nindent 12 }}
             - name: PAY_URL

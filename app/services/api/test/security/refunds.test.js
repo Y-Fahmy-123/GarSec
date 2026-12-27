@@ -8,13 +8,13 @@ import { seconds } from "../support/keycloak.js";
 import { startWorld } from "../support/world.js";
 
 const PAID = 2500;
-const API_TOKEN = "an-api-token"; // API tokens come with E13. This plays one, from Nile's accountant.
-let world, a, b, token, apiTokenSession;
+let world, a, b, token, apiToken;
 before(async () => {
-  world = await startWorld({ wrapVerifyToken: (verify) => (given) => (given === API_TOKEN ? apiTokenSession : verify(given)) });
+  world = await startWorld();
   ({ a, b } = await world.populate());
   token = await world.signIn(a.accountant, { mfaAge: 5 });
-  apiTokenSession = { subject: world.keycloak.users.get(a.accountant).subject, email: a.accountant, signedInAt: seconds(1), mfa: false, provider: null, apiToken: true };
+  apiToken = await world.tokenFor(await world.addKey(a, ["refunds:write"]));
+  await world.mailTo(a.owner, "ownerNotice"); // about the key, so it doesn't arrive in the middle of a test
 });
 beforeEach(async () => {
   await world.db.inspect("DELETE FROM refunds");
@@ -121,7 +121,7 @@ test("a repeat needs what the first request needed, so a key is no way around MF
 
 test("an Idempotency-Key is always required, also with a token (SC-RFD-1.3)", async () => {
   const paymentId = await paid();
-  for (const as of [token, API_TOKEN]) {
+  for (const as of [token, apiToken]) {
     for (const headers of [{}, { "idempotency-key": "" }, { "idempotency-key": "x".repeat(15) }, { "idempotency-key": "x".repeat(65) }]) {
       assert.equal((await refund(paymentId, 1, { as, headers })).status, 400);
     }
@@ -165,42 +165,45 @@ test("with API tokens an organization makes 5 refunds a day, and the owners hear
   const [web, key] = [await refund(paymentId, 1), randomUUID()];
   assert.equal(web.status, 201); // a refund with MFA doesn't use the tokens' allowance
   world.mail.length = 0;
-  for (let i = 1; i <= 5; i += 1) assert.equal((await refund(paymentId, 100 + i, { as: API_TOKEN, ...(i === 5 && { key }) })).status, 201, `refund ${i}`);
-  const sixth = await refund(paymentId, 106, { as: API_TOKEN });
+  for (let i = 1; i <= 5; i += 1) assert.equal((await refund(paymentId, 100 + i, { as: apiToken, ...(i === 5 && { key }) })).status, 201, `refund ${i}`);
+  const sixth = await refund(paymentId, 106, { as: apiToken });
   assert.deepEqual([sixth.status, sixth.json.code], [429, "refund_limit"]);
-  assert.equal((await refund(paymentId, 105, { as: API_TOKEN, key })).status, 201); // a repeat is no new refund
-  // The organization is counted, whichever key it is. This one belongs to the owner.
-  const session = apiTokenSession;
-  apiTokenSession = { ...session, subject: world.keycloak.users.get(a.owner).subject, email: a.owner };
-  assert.equal((await refund(paymentId, 1, { as: API_TOKEN })).status, 429);
-  apiTokenSession = session;
-  await world.until(() => world.mail.length >= 10, "5 emails to 2 owners");
+  assert.equal((await refund(paymentId, 105, { as: apiToken, key })).status, 201); // a repeat is no new refund
+  // The organization is counted, whichever key it is, and whoever made it.
+  const another = await world.tokenFor(await world.addKey(a, ["refunds:write"], { as: "second@nile.test" }));
+  assert.equal((await refund(paymentId, 1, { as: another })).status, 429);
+  const notices = () => world.mail.filter(({ kind }) => kind === "moneyNotice");
+  await world.until(() => notices().length >= 10, "5 emails to 2 owners");
   assert.equal((await stored()).filter(({ via_api_token: viaToken }) => viaToken).length, 5);
   for (const owner of [a.owner, "second@nile.test"]) {
     assert.deepEqual(world.mail.filter(({ email, kind }) => email === owner && kind === "moneyNotice").map(({ change }) => /USD [\d.]+/.exec(change)[0]).sort(),
       ["USD 1.01", "USD 1.02", "USD 1.03", "USD 1.04", "USD 1.05"]);
   }
-  assert.equal(world.mail.length, 10);
+  assert.equal(notices().length, 10);
   assert.ok(world.logs.some(({ event, alert, viaApiToken, count }) => event === "payment.refund_limit" && alert && viaApiToken && count === 5));
   assert.equal((await refund(paymentId, 1)).status, 201); // people can go on
   await world.db.inspect("UPDATE refunds SET requested_at = requested_at - interval '24 hours'");
-  assert.equal((await refund(paymentId, 1, { as: API_TOKEN })).status, 201);
+  assert.equal((await refund(paymentId, 1, { as: apiToken })).status, 201);
 });
 
 test("6 refunds at once with a token are still 5", async () => {
   const paymentId = await paid();
-  const answers = await Promise.all(Array.from({ length: 6 }, () => refund(paymentId, 1, { as: API_TOKEN })));
+  const answers = await Promise.all(Array.from({ length: 6 }, () => refund(paymentId, 1, { as: apiToken })));
   assert.deepEqual(answers.map(({ status }) => status).sort(), [201, 201, 201, 201, 201, 429]);
 });
 
-test("the exception for tokens is for createRefund only, and no Keycloak token can claim it", async () => {
-  assert.equal((await world.call("PUT", `/v1/orgs/${a.id}/sso`, { token: API_TOKEN, body: {} })).status, 404); // an accountant
-  const session = apiTokenSession;
-  apiTokenSession = { ...session, subject: world.keycloak.users.get(a.owner).subject };
-  assert.equal((await world.call("PUT", `/v1/orgs/${a.id}/sso`, { token: API_TOKEN, body: {} })).json.code, "mfa_required");
-  apiTokenSession = session;
+test("a token without the scope, or from another organization, refunds nothing (SC-API-2.1)", async () => {
+  const paymentId = await paid();
+  const others = await world.tokenFor(await world.addKey(a, ["payments:read", "invoices:write"]));
+  const foreign = await world.tokenFor(await world.addKey(b, ["refunds:write"]));
+  for (const as of [others, foreign]) assert.equal((await refund(paymentId, 1, { as })).status, 404);
+  assert.equal((await stored()).length, 0);
+});
+
+test("a token is no way around MFA anywhere else, and no Keycloak token can claim to be one", async () => {
+  assert.equal((await world.call("PUT", `/v1/orgs/${a.id}/sso`, { token: apiToken, body: {} })).status, 401);
   const claiming = await world.keycloak.sign({ claims: {
-    sub: session.subject, email: a.accountant, auth_time: seconds(1), acr: "password", apiToken: true, api_token: true } });
+    sub: world.keycloak.users.get(a.accountant).subject, email: a.accountant, auth_time: seconds(1), acr: "password", apiToken: true, api_token: true, scope: "refunds:write" } });
   assert.equal((await refund(await paid(), 1, { as: claiming })).json.code, "mfa_required");
 });
 
@@ -216,7 +219,7 @@ test("an organization makes at most 20 refunds a day, and the owners hear when i
 test("if the email can't be sent, the refund stands and the failure is logged", async () => {
   world.state.mailFails = true;
   try {
-    assert.equal((await refund(await paid(), 1, { as: API_TOKEN })).status, 201);
+    assert.equal((await refund(await paid(), 1, { as: apiToken })).status, 201);
     await world.logged("org.owner_notice_failed");
   } finally {
     world.state.mailFails = false;

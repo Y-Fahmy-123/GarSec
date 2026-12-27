@@ -107,6 +107,13 @@ test("answers hold only fields in the contract", async () => {
       ["get", "/v1/orgs/{orgId}/webhook-endpoints", `${org}/webhook-endpoints`],
       ["put", "/v1/orgs/{orgId}/reminder-settings", `${org}/reminder-settings`, { enabled: true, daysAfterDue: [3], channels: ["email"] }],
       ["get", "/v1/orgs/{orgId}/reminder-settings", `${org}/reminder-settings`],
+      ["get", `${invoices}/{invoiceId}/attachments`, `${org}/invoices/${credited}/attachments`],
+      ["get", "/v1/orgs/{orgId}/payments", `${org}/payments`],
+      ["post", "/v1/orgs/{orgId}/reports", `${org}/reports`, { name: "Late", columns: ["status"], filters: { status: ["sent"], dueFrom: "2027-01-01" } }],
+      ["get", "/v1/orgs/{orgId}/reports", `${org}/reports`],
+      ["post", "/v1/orgs/{orgId}/api-keys", `${org}/api-keys`, { name: "Key", scopes: ["invoices:read"], expiresInDays: 1 }],
+      ["get", "/v1/orgs/{orgId}/api-keys", `${org}/api-keys`],
+      ["post", "/v1/orgs/{orgId}/exports", `${org}/exports`, { dataset: "customers" }],
     ];
     for (const [i, [method, path, url, body]] of calls.entries()) {
       const sent = body?.headers ? body : { body }; // a form brings its own

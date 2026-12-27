@@ -45,4 +45,5 @@ Duebird has three tenant roles, staff, payers, and API keys with scopes, across 
 **In sprint 1 (2026-12-26)**
 
 - **OPA isn't deployed yet.** The rules are a table in `app/services/api/src/auth/policy.js`, evaluated in the API's authorization middleware. A test compares it with `authorization-matrix.csv` and with `x-roles`, cell by cell. Moving to OPA replaces what is behind `authorize()`, not the routes.
+- **In sprint 7,** the table got a scope for each operation that API tokens may use, compared with `x-api-key-scopes` in the same way.
 - **In sprint 2,** `authorize()` got the failure rules above: an error, no answer within 250 ms or an unreadable answer is a 503.

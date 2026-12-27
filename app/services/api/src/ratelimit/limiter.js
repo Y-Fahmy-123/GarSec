@@ -11,7 +11,7 @@ export const limits = {
   "public-auth": { max: 10, windowMs: MINUTE },
   standard: { max: 300, windowMs: MINUTE },
   sensitive: { max: 30, windowMs: HOUR },
-  // Uploads, and exports once they exist, count together.
+  // Uploads and exports count together.
   expensive: { max: 10, windowMs: HOUR },
   // Manual reminders. Text messages also have a daily limit, counted in the database.
   costly: { max: 300, windowMs: HOUR },
@@ -53,12 +53,12 @@ export function createRateLimiter({ store, log }) {
 
   return {
     // `public-auth`, `signup` and `webhook-in` count the client's address. `standard` counts
-    // the signed-in user, wherever they connect from, and falls back to the
+    // the signed-in user or the API key, wherever they connect from, and falls back to the
     // address when there is no valid token.
     limit: (name) => enforce(name, (req) => {
       const { session } = req;
       return name === "standard" && session
-        ? `user:${session.provider ? "sso" : "direct"}:${session.subject}` : clientKey(req);
+        ? `user:${session.apiToken ? "key" : session.provider ? "sso" : "direct"}:${session.subject}` : clientKey(req);
     }),
     // Counts the organization, so it goes after `authorize`: strangers can't use
     // up an organization's allowance.

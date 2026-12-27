@@ -1,4 +1,5 @@
 // Members and their roles (ORG-3), and the invites that add them (ORG-2).
+import { losesOwnership } from "../auth/policy.js";
 import { ApiError, badRequest, notFound, unauthorized } from "../errors.js";
 import { describeError } from "../log.js";
 import { hashToken, newToken } from "../random.js";
@@ -6,6 +7,8 @@ import { nameFrom } from "./signup.js";
 
 const INVITE_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
 const lastOwner = () => new ApiError(400, "last_owner", "An organization needs at least one owner.");
+
+const keysRevoked = ({ length }) => (length === 0 ? "" : ` ${length} API ${length === 1 ? "key" : "keys"} they created no longer ${length === 1 ? "works" : "work"}.`);
 
 const present = (member) => ({
   id: member.publicId,
@@ -27,38 +30,42 @@ export function createMembers({ database, keycloak, mailer, notifyOwners, log })
     list: ({ membership }) => database.withOrganization(membership, async ({ members }) => (await members.list()).map(present)),
 
     async changeRole({ membership, memberId, role, keepApiKeyIds = [], actor }, requestId) {
-      // There are no API keys yet, so any ID here is someone else's or made up.
-      if (keepApiKeyIds.length > 0) throw badRequest();
-      const { member, previous, ssoSubjects } = await database.withOrganization(membership, async ({ members }) => {
+      const { member, previous, ssoSubjects, revoked } = await database.withOrganization(membership, async ({ members, apiKeys }) => {
         const lastOne = await members.isLastOwner(memberId);
         const before = await members.find(memberId);
         if (!before) throw notFound();
+        // Only their own keys can be kept, and one that isn't is a mistake worth hearing of.
+        const own = await apiKeys.createdBy(before.userId);
+        if (!keepApiKeyIds.every((id) => own.includes(id))) throw badRequest();
         if (!await members.setRole(memberId, role)) return { member: before }; // nothing to change
         if (lastOne) throw lastOwner(); // undoes the change
         const subjects = await members.endSessions(before.userId);
-        return { member: { ...before, role }, previous: before.role, ssoSubjects: subjects };
+        const revoked = losesOwnership(before.role, role) ? await apiKeys.revokeCreatedBy(before.userId, keepApiKeyIds) : [];
+        return { member: { ...before, role }, previous: before.role, ssoSubjects: subjects, revoked };
       });
       if (ssoSubjects) {
         log("member.role_changed", {
-          requestId, organizationId: membership.organizationPublicId, actor, target: member.userPublicId, from: previous, to: role });
+          requestId, organizationId: membership.organizationPublicId, actor, target: member.userPublicId, from: previous, to: role, revokedKeys: revoked });
         signOut(member, ssoSubjects, requestId);
-        notifyOwners(membership, `A member's role changed from ${previous} to ${role}.`, requestId);
+        notifyOwners(membership, `A member's role changed from ${previous} to ${role}.${keysRevoked(revoked)}`, requestId);
       }
       return present(member);
     },
 
     async remove({ membership, memberId, actor }, requestId) {
-      const { member, ssoSubjects } = await database.withOrganization(membership, async ({ members }) => {
+      const { member, ssoSubjects, revoked } = await database.withOrganization(membership, async ({ members, apiKeys }) => {
         const lastOne = await members.isLastOwner(memberId);
         const found = await members.find(memberId);
         if (!found) throw notFound();
         if (lastOne) throw lastOwner();
         const subjects = await members.endSessions(found.userId);
         await members.remove(found);
-        return { member: found, ssoSubjects: subjects };
+        return { member: found, ssoSubjects: subjects, revoked: await apiKeys.revokeCreatedBy(found.userId) };
       });
-      log("member.removed", { requestId, organizationId: membership.organizationPublicId, actor, target: member.userPublicId });
+      log("member.removed", { requestId, organizationId: membership.organizationPublicId, actor, target: member.userPublicId, revokedKeys: revoked });
       signOut(member, ssoSubjects, requestId);
+      // An integration that stops working shouldn't be a riddle.
+      if (revoked.length > 0) notifyOwners(membership, `A member was removed.${keysRevoked(revoked)}`, requestId);
     },
 
     // The answer is the same whether or not the address has an account or is

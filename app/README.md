@@ -5,8 +5,8 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, sprint 4: logos and invoice PDFs, sprint 5: refunds and credit notes, and sprint 6: attachments, webhook endpoints and reminders.
-- [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices and reminders, asks for tax, makes PDFs and delivers webhooks, `worker-money` makes refunds and reconciles payments, and a scheduler.
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, sprint 4: logos and invoice PDFs, sprint 5: refunds and credit notes, sprint 6: attachments, webhook endpoints and reminders, and sprint 7: saved reports, exports, API keys and their tokens.
+- [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices and reminders, asks for tax, makes PDFs, reports and exports, and delivers webhooks, `worker-money` makes refunds and reconciles payments, and a scheduler.
 - [`services/renderer`](services/renderer/) — HTML in, PDF out, with no secrets and no network.
 - [`thirdparty/payment-provider`](thirdparty/payment-provider/) — a mock payment provider. No cards, no money. [`tax-provider`](thirdparty/tax-provider/) and [`sms-provider`](thirdparty/sms-provider/) are mocks too, and can play a bad vendor.
 - `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
@@ -37,7 +37,10 @@ Every feature uses these. `make test` fails if code goes around them.
 | Put text in a PDF | `src/documents/` in the worker | Every value is escaped. `safe` and `Markup` are banned |
 | Raise an alert | `log(event, { alert: true, … })` | IDs and outcomes only |
 | Know who is calling | `authenticate` in `src/auth/`, then `req.caller` | Never take the organization from the request |
-| Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv` |
+| Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv`. People need a role, API tokens a scope |
+| Serve something outside an organization | `authenticatePerson` | API tokens are refused there: no policy says what they may do |
+| Select rows for a file | `src/db/table_queries.py` in the worker | Names are looked up in a fixed list and quoted, values are bound. It runs as `duebird_reader`, which can't write |
+| Write a CSV | `to_csv` in `src/csv_files.py` in the worker | No cell can start a formula |
 | Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. `standard` counts the person. `sensitive`, `expensive` and `costly` count the organization: `limitOrganization`, after `authorize` |
 | Validate a body | `validateBody` in `src/contract.js` | The schema must match `api/openapi.yaml` |
 | Validate a query | `validateQuery` in `src/contract.js`, then `req.filters` | Same. Parameters the contract doesn't name are refused |

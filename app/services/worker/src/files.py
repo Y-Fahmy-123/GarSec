@@ -1,5 +1,5 @@
 """The file store, as far as the worker may use it (ADR-011): it reads logos and adds
-PDFs. Requests are signed here, with AWS Signature Version 4, because the AWS library
+PDFs, reports and exports. Requests are signed here, with AWS Signature Version 4, because the AWS library
 would make its own HTTP calls, around the safe client. The API has the same in
 src/files/signature.js."""
 import hashlib
@@ -36,7 +36,7 @@ def signed_headers(method, target, body, headers, access_key, secret_key, now=No
 class FileStore:
     def __init__(self, url, bucket, access_key, secret_key):
         self._url, self._bucket, self._access_key, self._secret_key = url, bucket, access_key, secret_key
-        self._client = SafeClient([url], internal=True, max_bytes=MAX_LOGO_BYTES)
+        self._client = SafeClient([url], internal=True, total_seconds=60, max_bytes=MAX_LOGO_BYTES)
 
     def _request(self, method, kind, organization, name, body=b"", headers=None):
         # UUID() refuses anything that isn't an ID, so a key is only ever three known parts.
@@ -52,3 +52,9 @@ class FileStore:
 
     def add_pdf(self, organization, pdf_id, content):
         self._request("PUT", "pdfs", organization, pdf_id, content, {"content-type": "application/pdf"})
+
+    def add_report(self, organization, run_id, content):
+        self._request("PUT", "reports", organization, run_id, content, {"content-type": "text/csv; charset=utf-8"})
+
+    def add_export(self, organization, export_id, content):
+        self._request("PUT", "exports", organization, export_id, content, {"content-type": "text/csv; charset=utf-8"})

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
+import { setUpFiles } from "../../src/files/setup.js";
 
 const read = (path) => readFile(new URL(`../../../../../${path}`, import.meta.url), "utf8");
 const { services, networks } = parse(await read("app/compose.yaml"));
@@ -59,11 +60,37 @@ test("only the API and worker-general can make a webhook's signing secret", asyn
   assert.equal((await read("deploy/duebird/templates/workers.yaml")).split("webhook-signing-key").length, 2);
 });
 
+test("only the API has the key that signs tokens, and every place that makes one makes an RSA key", async () => {
+  const holders = Object.keys(services).filter((name) => JSON.stringify(services[name].environment ?? {}).includes("${API_TOKEN_SIGNING_KEY"));
+  assert.deepEqual(holders, ["api"]);
+  assert.equal((await read("deploy/duebird/templates/deployment.yaml")).split('"signing-key"').length, 2);
+  assert.ok(!(await read("deploy/duebird/templates/workers.yaml")).includes('"signing-key"'));
+  assert.match(await read("infra/secrets/make-secrets.sh"), /SIGNING_KEY:-\$\(openssl genpkey -algorithm RSA/);
+});
+
 test("the gateway serves the kinds of files that exist, as downloads that no browser guesses about (SC-ATT-1.3)", async () => {
   const rules = await read("deploy/duebird-data/files/files-gateway.Caddyfile");
-  assert.match(rules, /\/duebird\/\(logos\|pdfs\|receipts\)\//);
+  assert.match(rules, /\/duebird\/\(logos\|pdfs\|receipts\|reports\|exports\)\//);
   assert.match(rules, /X-Content-Type-Options nosniff/);
   assert.match(rules, /method GET/);
+});
+
+test("exports are deleted after 7 days and reports after 90, and neither service can do that itself (ADR-007)", async () => {
+  const calls = [];
+  await setUpFiles({ url: "http://files", bucket: "duebird", adminUser: "admin", adminPassword: "x", passwords: {} }, {
+    async request(target, { body }) { calls.push([target, body]); return { status: 200 }; } });
+  const rules = calls.find(([target]) => target.endsWith("?lifecycle="))[1];
+  for (const [kind, days] of [["exports", 7], ["reports", 90]]) assert.match(rules, new RegExp(`<Prefix>${kind}/</Prefix></Filter><Status>Enabled</Status><Expiration><Days>${days}</Days>`));
+  assert.equal(rules.split("<Rule>").length, 3); // nothing else is ever cleaned up
+  const policies = calls.filter(([target]) => target.includes("add-canned-policy")).map(([target, body]) => [target.split("name=")[1], JSON.parse(body).Statement]);
+  assert.deepEqual(policies.map(([name]) => name), ["duebird-api", "duebird-worker"]);
+  const paths = (statement, action) => (statement.find(({ Action }) => Action[0] === action)?.Resource ?? []).map((path) => path.split("/").at(-2));
+  const [[, api], [, worker]] = policies;
+  assert.deepEqual([paths(api, "s3:DeleteObject"), paths(worker, "s3:DeleteObject")], [["receipts"], []]);
+  for (const kind of ["reports", "exports"]) {
+    assert.ok(paths(api, "s3:GetObject").includes(kind) && !paths(api, "s3:PutObject").includes(kind), kind);
+    assert.ok(paths(worker, "s3:PutObject").includes(kind) && !paths(worker, "s3:GetObject").includes(kind), kind);
+  }
 });
 
 test("only the file store's setup has its administrator's password, and the store itself isn't published", () => {

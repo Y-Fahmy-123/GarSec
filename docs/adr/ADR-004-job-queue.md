@@ -79,3 +79,10 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - **8 attempts, over about two days:** after 1, 4, 16, 64, 256 and 1,024 minutes, then a day. Each has the same event ID and body, and a new timestamp and signature.
 - **An SMS that got no clear answer isn't sent again right away.** Ten minutes later the worker asks the provider whether it arrived, and sends it again only if it didn't. The old pay link keeps working, because it may be on someone's phone.
 - **A reminder from the schedule is made once for each step,** by a unique index. A step counts for 3 days, so an outage is made up for, and turning the schedule on doesn't write to everyone who was ever late.
+
+**Reports and exports (sprint 7, 2026-12-27)**
+
+- **A report runs when it's saved, and once a night** between 01:00 and 05:00 UTC. The database adds the nightly runs, so two schedulers still make one.
+- **The worker checks a saved definition again before it uses it.** It may be months old, or changed by something other than the API (T-WRK-20).
+- **Queries run as `duebird_reader`,** a role that only reads. The worker's own role couldn't read customers' email addresses and phone numbers before, and still can't.
+- A file has at most 20 MB, because the worker holds it in memory. One that would be larger fails, with an alert. For an export, a shorter period helps.
