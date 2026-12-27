@@ -62,7 +62,8 @@ jobs:
           docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
           docker build -t "$REGISTRY/duebird/keycloak:${GITHUB_SHA}" app/services/keycloak
           docker build -t "$REGISTRY/duebird/worker:${GITHUB_SHA}" app/services/worker
-          docker build -t "$REGISTRY/duebird/renderer:${GITHUB_SHA}" app/services/renderer
+          # Fresh each time: a cached layer would keep old security updates under Chromium.
+          docker build --pull --no-cache -t "$REGISTRY/duebird/renderer:${GITHUB_SHA}" app/services/renderer
           docker build -t "$REGISTRY/duebird/tax-provider:${GITHUB_SHA}" app/thirdparty/tax-provider
           docker build -t "$REGISTRY/duebird/payment-provider:${GITHUB_SHA}" app/thirdparty/payment-provider
         env:

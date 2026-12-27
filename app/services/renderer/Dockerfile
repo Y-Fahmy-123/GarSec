@@ -5,8 +5,9 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PLAYWRIGHT_BROWSERS_PATH=/browsers HOME=/tmp
 COPY requirements.txt ./
-# libatomic1 is for Playwright's own driver.
-RUN apt-get update -qq && apt-get install -yqq --no-install-recommends libatomic1 \
+# The base image can be weeks behind Debian's security updates, and the libraries
+# under Chromium matter here. libatomic1 is for Playwright's own driver.
+RUN apt-get update -qq && apt-get upgrade -yqq && apt-get install -yqq --no-install-recommends libatomic1 \
   && pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt \
   && playwright install --with-deps --only-shell chromium \
   && rm -rf /var/lib/apt/lists/* \
