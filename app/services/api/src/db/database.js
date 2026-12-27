@@ -70,6 +70,20 @@ export function createDatabase(pool) {
 
     // The organization that owns a provider in the duebird-sso realm, or null.
     resolveSsoOrganization: (publicId) => lookup("SELECT id FROM resolve_sso_organization($1) AS id", [publicId]),
+    // For staff only: these look across organizations, and the database records who did
+    // (migration 010).
+    resolveOrganization: (publicId) => lookup("SELECT id FROM resolve_organization($1) AS id", [publicId]),
+    async staffSearchOrganizations({ q, staffId, staffName, ip, requestId }) {
+      const { rows } = await withConnection((client) => client.query(
+        `SELECT public_id AS "publicId", name, created_at AS "createdAt" FROM staff_search_organizations($1, $2, $3, $4, $5)`, [q, staffId, staffName, ip, requestId]));
+      return rows;
+    },
+    async staffListJobs({ staffId, staffName, ip, requestId }) {
+      const { rows } = await withConnection((client) => client.query(
+        `SELECT job, job_id AS "jobId", status, attempts, error, requested_at AS "requestedAt" FROM staff_list_jobs($1, $2, $3, $4)`, [staffId, staffName, ip, requestId]));
+      return rows;
+    },
+
     resolveInvite: (tokenHash) => lookup("SELECT id FROM resolve_invite($1) AS id", [tokenHash]),
 
     resolvePayLink: (tokenHash) => lookup("SELECT id FROM resolve_pay_link($1) AS id", [tokenHash]),

@@ -64,6 +64,10 @@ export function createRepositories(query, { organizationId }) {
       `SELECT ${MEMBER} FROM memberships m JOIN users u ON u.id = m.user_id
         WHERE m.organization_id = $1 AND u.email = $2 AND m.status = 'active' ORDER BY m.id LIMIT 1`,
       [organizationId, email]),
+    findByPublicUser: (userPublicId) => first(
+      `SELECT ${MEMBER} FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.organization_id = $1 AND u.public_id = $2 AND m.status = 'active'`,
+      [organizationId, userPublicId]),
     async ownerEmails() {
       const { rows } = await query(
         `SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id
@@ -124,12 +128,40 @@ export function createRepositories(query, { organizationId }) {
         await query("INSERT INTO organizations (id, name, referred_by_code) VALUES ($1, $2, $3)",
           [organizationId, name, referralCode ?? null]);
       },
+      account: () => first(
+        `SELECT o.plan, o.credit_balance AS "creditBalance", o.referral_code AS "referralCode", o.created_at AS "createdAt",
+                (SELECT count(*) FROM referrals r WHERE r.organization_id = $1) AS "referredOrganizations",
+                (SELECT coalesce(sum(r.credit_amount), 0) FROM referrals r WHERE r.organization_id = $1) AS "creditEarned"
+           FROM organizations o WHERE o.id = $1`,
+        [organizationId]),
       async setLogo({ id, type }) {
         // nosemgrep: sql-without-organization -- this table's own ID is the organization
         await query("UPDATE organizations SET logo_id = $2, logo_type = $3 WHERE id = $1", [organizationId, id, type]);
       },
     },
     members,
+    // What staff did here. This role can add to it and read it, and nothing else.
+    auditEvents: {
+      async add({ event, staffId, staffName, onBehalfOf = null, reason = null, target = null, ip, requestId }) {
+        await query(
+          `INSERT INTO audit_events (organization_id, event, staff_id, staff_name, on_behalf_of, reason, target, ip, request_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+          [organizationId, event, staffId, staffName, onBehalfOf, reason, target, ip, requestId]);
+      },
+      find: (eventId) => first("SELECT id FROM audit_events WHERE organization_id = $1 AND public_id = $2", [organizationId, eventId]),
+      // Newest first. Without the address staff worked from: that's for us, not for customers.
+      async list({ cursor = null, limit }) {
+        const { rows } = await query(
+          `SELECT e.public_id AS "publicId", e.at, e.event, e.staff_id AS "staffId", e.staff_name AS "staffName", e.reason, e.target,
+                  u.public_id AS "userPublicId", u.display_name AS "userDisplayName"
+             FROM audit_events e LEFT JOIN users u ON u.id = e.on_behalf_of
+            WHERE e.organization_id = $1
+              AND ($2::uuid IS NULL OR e.id < (SELECT p.id FROM audit_events p WHERE p.organization_id = $1 AND p.public_id = $2::uuid))
+            ORDER BY e.id DESC LIMIT $3`,
+          [organizationId, cursor, limit]);
+        return rows;
+      },
+    },
     users: {
       async register({ keycloakSubject = null, email, displayName }) {
         const row = await first("SELECT id FROM register_user($1, $2, $3) AS id", [keycloakSubject, email, displayName]);
