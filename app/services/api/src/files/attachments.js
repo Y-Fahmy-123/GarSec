@@ -19,6 +19,7 @@ async function fileIn(form, contentType) {
 }
 
 export function createAttachments({ database, files, log }) {
+  const present = (invoiceId, { publicId, fileName, contentType, size, createdAt }) => ({ id: publicId, invoiceId, fileName, contentType, size, createdAt });
   const placeOf = (membership, fileId) => ({ kind: "receipts", organization: membership.organizationPublicId, id: fileId });
 
   return {
@@ -43,9 +44,15 @@ export function createAttachments({ database, files, log }) {
         throw error;
       }
       log("attachment.uploaded", { ...about, attachmentId: row.publicId, type: receipt.type, size: receipt.bytes.length });
-      const { publicId, fileName, contentType: type, size, createdAt } = row;
-      return { id: publicId, invoiceId, fileName, contentType: type, size, createdAt };
+      return present(invoiceId, row);
     },
+
+    list: ({ membership, invoiceId, filters }) => database.withOrganization(membership, async ({ invoices, attachments }) => {
+      const invoice = await invoices.find(invoiceId);
+      if (!invoice) throw notFound();
+      if (filters.cursor && !await attachments.find(filters.cursor)) throw badRequest();
+      return (await attachments.list(invoice.id, filters)).map((row) => present(invoiceId, row));
+    }),
 
     // A link to download it, for 5 minutes.
     async link({ membership, attachmentId }) {

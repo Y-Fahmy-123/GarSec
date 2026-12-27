@@ -5,6 +5,13 @@ title = "Duebird gitleaks"
 [extend]
 useDefault = true
 
+# Our own API keys (SC-API-1.1), wherever one turns up.
+[[rules]]
+id = "duebird-api-key"
+description = "Duebird API key"
+regex = '''dbk_live_[0-9a-f]{64}'''
+keywords = ["dbk_live_"]
+
 [allowlist]
 description = "Known-safe placeholders in docs and examples"
 regexTarget = "match"

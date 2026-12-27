@@ -185,6 +185,62 @@ export const schemas = {
       },
     },
   },
+  ReportWrite: {
+    type: "object",
+    required: ["name", "columns"],
+    additionalProperties: false,
+    properties: {
+      name: { type: "string", minLength: 1, maxLength: 120 },
+      columns: {
+        type: "array", minItems: 1, maxItems: 20, uniqueItems: true,
+        items: {
+          type: "string", enum: ["invoice_number", "customer_name", "status", "issue_date", "due_date", "total", "amount_paid", "amount_due", "currency"],
+        },
+      },
+      filters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          status: { type: "array", items: { type: "string", enum: ["draft", "sent", "partially_paid", "paid", "void"] } },
+          dueFrom: { type: "string", format: "date" },
+          dueTo: { type: "string", format: "date" },
+        },
+      },
+    },
+  },
+  Scope: {
+    type: "string",
+    enum: ["customers:read", "customers:write", "invoices:read", "invoices:write", "payments:read", "refunds:write", "attachments:read",
+      "attachments:write", "exports:create"],
+  },
+  ApiKeyCreate: {
+    type: "object",
+    required: ["name", "scopes"],
+    additionalProperties: false,
+    properties: {
+      name: { type: "string", maxLength: 80 },
+      scopes: { type: "array", minItems: 1, uniqueItems: true, items: { $ref: "#/components/schemas/Scope" } },
+      expiresInDays: { type: "integer", minimum: 1, maximum: 365 },
+    },
+  },
+  TokenRequest: {
+    type: "object",
+    required: ["grant_type"],
+    properties: {
+      grant_type: { type: "string", enum: ["client_credentials"] },
+      scope: { type: "string", description: "Space-separated subset of the key's scopes" },
+    },
+  },
+  ExportCreate: {
+    type: "object",
+    required: ["dataset"],
+    additionalProperties: false,
+    properties: {
+      dataset: { type: "string", enum: ["invoices", "customers", "payments"] },
+      from: { type: "string", format: "date" },
+      to: { type: "string", format: "date" },
+    },
+  },
   ImpersonationStart: {
     type: "object",
     required: ["userId", "reason"],

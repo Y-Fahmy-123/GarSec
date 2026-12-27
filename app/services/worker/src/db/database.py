@@ -4,7 +4,8 @@ security is the second layer."""
 from contextlib import contextmanager
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
+from psycopg.sql import SQL, Identifier
 
 STALE = "interval '10 minutes'"  # longer than any job may run
 
@@ -71,6 +72,33 @@ class Database(TenantDatabase):
     def take_due_webhook_deliveries(self, at_most):
         with self._transaction() as connection:
             return [str(row["id"]) for row in connection.execute("SELECT take_due_webhook_deliveries(%s) AS id", [at_most])]
+
+    def organization_of_report_run(self, run_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_report_run(%s) AS id", [run_id]).fetchone()["id"]
+
+    def take_due_report_runs(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_report_runs(%s) AS id", [at_most])]
+
+    def plan_report_runs(self, at_most):
+        """Adds tonight's runs, and returns them."""
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT plan_report_runs(%s) AS id", [at_most])]
+
+    def organization_of_export(self, export_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_export(%s) AS id", [export_id]).fetchone()["id"]
+
+    def take_due_exports(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_exports(%s) AS id", [at_most])]
+
+    def report_runs(self, organization_id):
+        return self._inside(organization_id, ReportRuns)
+
+    def exports(self, organization_id):
+        return self._inside(organization_id, Exports)
 
     def organization(self, organization_id):
         return self._inside(organization_id, Sends)
@@ -318,6 +346,69 @@ class Pdfs(Repository):
         self._run(
             """UPDATE invoice_pdfs SET attempts = attempts + 1, next_attempt_at = now() + make_interval(mins => %(minutes)s)
                 WHERE organization_id = %(organization)s AND id = %(pdf)s AND status = 'queued'""", pdf=pdf["id"], minutes=minutes)
+
+
+class TableFiles(Repository):
+    """What reports and exports share: a row that asks for a file, and the rows that go into
+    it. `_table` is a name from this file."""
+    _table = None
+
+    def _change(self, text, **values):
+        return self._run(SQL(text).format(table=Identifier(self._table)), **values)
+
+    def start(self, row_id, max_attempts):
+        """Claims the row, or None if it's done, or another copy of the job has it. Counts the
+        attempt: `attempt` is its number."""
+        row = self._change(
+            f"""SELECT t.*, t.status = 'running' AND t.claimed_at < now() - {STALE} AS is_stale
+                  FROM {{table}} AS t WHERE t.organization_id = %(organization)s AND t.public_id = %(row)s FOR UPDATE""", row=row_id).fetchone()
+        if not row or not (row["status"] == "queued" or row["is_stale"]):
+            return None
+        if row["attempts"] >= max_attempts:  # the last one never came back
+            self.finish({**row, "attempt": row["attempts"]}, "failed")
+            return None
+        self._change(
+            f"""UPDATE {{table}} SET status = 'running', claimed_at = now(), attempts = attempts + 1, next_attempt_at = now() + {STALE} * 1.1
+                 WHERE organization_id = %(organization)s AND id = %(row)s""", row=row["id"])
+        # nosemgrep: sql-without-organization -- this table's own ID is the organization
+        organization = self._run("SELECT public_id FROM organizations WHERE id = %(organization)s").fetchone()["public_id"]
+        return {**row, "organization": organization, "attempt": row["attempts"] + 1}
+
+    def rows(self, query, values):
+        """Read in parts, so a large result doesn't fill the memory. From here to its end, this
+        transaction can only read, and only what reports and exports may hold."""
+        self._connection.execute("SET LOCAL ROLE duebird_reader")
+        with self._connection.cursor(name="rows", row_factory=tuple_row) as cursor:
+            cursor.itersize = 1000
+            yield from cursor.execute(query, {"organization": self._organization_id, **values})
+
+    def finish(self, row, status):
+        """False if the row isn't waiting for this attempt any more."""
+        return self._change(
+            """UPDATE {table} SET status = %(status)s, finished_at = now()
+                WHERE organization_id = %(organization)s AND id = %(row)s AND status = 'running' AND attempts = %(attempt)s""",
+            row=row["id"], status=status, attempt=row["attempt"]).rowcount == 1
+
+    def try_later(self, row, minutes):
+        self._change(
+            """UPDATE {table} SET status = 'queued', next_attempt_at = now() + make_interval(mins => %(minutes)s)
+                WHERE organization_id = %(organization)s AND id = %(row)s AND status = 'running' AND attempts = %(attempt)s""",
+            row=row["id"], minutes=minutes, attempt=row["attempt"])
+
+
+class ReportRuns(TableFiles):
+    _table = "report_runs"
+
+    def start(self, row_id, max_attempts):
+        row = super().start(row_id, max_attempts)
+        if row:
+            row["definition"] = self._run(
+                "SELECT definition FROM reports WHERE organization_id = %(organization)s AND id = %(report)s", report=row["report_id"]).fetchone()["definition"]
+        return row
+
+
+class Exports(TableFiles):
+    _table = "exports"
 
 
 class Refunds(Repository):

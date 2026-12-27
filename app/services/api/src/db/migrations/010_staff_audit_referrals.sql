@@ -70,8 +70,10 @@ BEGIN
       UNION ALL SELECT 'refund', r.public_id, r.status, r.attempts, NULL, r.requested_at FROM public.refunds r
       UNION ALL SELECT 'send_reminder', m.public_id, m.status, m.attempts, m.error, m.requested_at FROM public.reminder_messages m
       UNION ALL SELECT 'deliver_webhook', d.public_id, d.status, d.attempts, d.last_error, d.created_at FROM public.webhook_deliveries d
+      UNION ALL SELECT 'run_report', n.public_id, n.status, n.attempts, NULL, n.requested_at FROM public.report_runs n
+      UNION ALL SELECT 'run_export', e.public_id, e.status, e.attempts, NULL, e.requested_at FROM public.exports e
     ) AS j (job, job_id, status, attempts, error, requested_at)
-    WHERE j.status IN ('queued', 'pending', 'sending') OR j.status = 'failed' AND j.requested_at > now() - interval '7 days'
+    WHERE j.status IN ('queued', 'pending', 'sending', 'running') OR j.status = 'failed' AND j.requested_at > now() - interval '7 days'
     ORDER BY j.requested_at DESC LIMIT 100;
 END $$;
 

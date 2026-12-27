@@ -2,9 +2,10 @@
 // with the people of the test plan: organizations Nile Design (A) and Delta
 // Foods (B), each with an owner, an accountant and a viewer, and Mona, an
 // accountant in both. Everyone gets in the way real people do.
-import { randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../src/app.js";
+import { createApiTokens } from "../../src/auth/api-tokens.js";
 import { createKeycloak } from "../../src/auth/keycloak.js";
 import { createStaffTokenVerifier } from "../../src/auth/staff-tokens.js";
 import { createTokenVerifier } from "../../src/auth/tokens.js";
@@ -19,6 +20,7 @@ import { seconds, startKeycloak } from "./keycloak.js";
 
 export const STAFF_ID = "5a5a5a5a-0000-4000-8000-00000000000a";
 export const FILES = "https://files.duebird.test";
+export const API_ISSUER = "https://api.duebird.test";
 export const nile = { organizationName: "Nile Design", email: "owner@nile.test" };
 export const delta = { organizationName: "Delta Foods", email: "owner@delta.test" };
 
@@ -67,6 +69,8 @@ export async function startWorld({
   const state = { mailFails: false, jobsFail: false };
   // The mock provider itself, delivering its events to this API.
   const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret", "webhookSigningKey"].map((name) => [name, randomBytes(24).toString("hex")]));
+  const signingKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const apiTokens = createApiTokens({ issuer: API_ISSUER, audience: keycloak.config.audience, signingKey });
   let base;
   const providerOrigin = () => `http://127.0.0.1:${mock.server.address().port}`;
   const mock = createMockProvider({
@@ -79,7 +83,7 @@ export async function startWorld({
     if (state.mailFails) throw new Error("mail server down");
     mail.push({ kind, ...message });
   };
-  const verifyToken = createTokenVerifier(keycloak.config, http);
+  const verifyToken = createTokenVerifier(keycloak.config, http, apiTokens);
   const app = createApp({
     sessionStore, now, appUrl: APP_ORIGIN, staffEmailDomain: keycloak.config.staff.emailDomain,
     signInWays: signInWays({ keycloak: keycloak.config, signIn: { memberSecret: "test", staffSecret: "test" }, appUrl: APP_ORIGIN, apiUrl: "https://api.duebird.test" },
@@ -108,6 +112,7 @@ export async function startWorld({
     },
     keycloak: createKeycloak(keycloak.config, http),
     verifyToken: wrapVerifyToken(verifyToken),
+    apiTokens,
     mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice"), moneyNotice: deliver("moneyNotice") },
     publicHttp,
     webhookSigningKey: secrets.webhookSigningKey,
@@ -217,7 +222,22 @@ export async function startWorld({
     return res.json; // the Member
   }
 
+  // An API key, and a token for it, the way an integration gets them.
+  async function addKey(org, scopes, { as = org.owner, ...fields } = {}) {
+    const res = await call("POST", `/v1/orgs/${org.id}/api-keys`, { token: await signIn(as, { mfaAge: 5 }), body: { name: "Integration", scopes, ...fields } });
+    if (res.status !== 201) throw new Error(`key: ${res.status} ${res.text}`);
+    return res.json;
+  }
+  const basic = ({ id, key }) => `Basic ${Buffer.from(`${id}:${key}`).toString("base64")}`;
+  const exchange = (key, form, headers = {}) => call("POST", "/v1/oauth/token", {
+    body: new URLSearchParams(form).toString(), headers: { "content-type": "application/x-www-form-urlencoded", authorization: basic(key), ...headers } });
+  async function tokenFor(key, scopes = key.scopes) {
+    const { json } = await exchange(key, { grant_type: "client_credentials", scope: scopes.join(" ") });
+    return json.access_token;
+  }
+
   return {
+    addKey, exchange, tokenFor, apiTokens, signingKey,
     browser, staffToken, staffBrowser, sessionStore,
     app, db, keycloak, logs, mail, dns, state, jobs, stored, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
 

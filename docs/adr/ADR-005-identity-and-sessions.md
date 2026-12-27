@@ -78,6 +78,12 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 - Until the web app's session cookie exists, the API takes Keycloak's access tokens. Ending someone's access works by sign-in time: `users.sessions_ended_at` makes the API refuse every token from an earlier sign-in, and the API also ends the person's Keycloak sessions.
 - There's no scheduler yet, so the weekly domain check runs at the first SSO sign-in after a week.
 
+**In sprint 7 (2026-12-27)**
+
+- **API tokens** are checked on the same path as Keycloak's (`src/auth/tokens.js`), as a third issuer with a key of its own. A token names its key and its scopes, and no person or organization.
+- **A revoked key stops working at once, not within 5 minutes.** The key is looked up for every request anyway, to find its organization.
+- **A token has no role.** Its scopes decide, and only operations that name a scope in the contract accept one. It acts in the name of whoever created the key, and the log says which key it was.
+- The client ID at `/v1/oauth/token` is the key's ID, and the client secret the key.
 **In sprint 8 (2026-12-27)**
 
 - **The session cookie exists.** The API itself runs the code flow with PKCE, as the confidential client `duebird-web`, and the browser never sees a token. What comes back has to match a short-lived cookie, so nobody can be signed in to someone else's account by a link (T-IDN-27).

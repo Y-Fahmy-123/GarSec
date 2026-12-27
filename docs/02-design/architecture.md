@@ -126,7 +126,7 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `user_identities` | `user_id`, `realm`, `subject`, `provider`, `org_id` | How a person signs in. `org_id` is set for identities from a tenant's provider, and limits the session to that organization |
 | `memberships` | `org_id`, `user_id`, `role`, `mfa_deadline` | A user can belong to many organizations |
 | `invites` | `org_id`, `email`, `role`, `token_hash`, `expires_at`, `accepted_at` | |
-| `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `expires_at`, `revoked_at` | |
+| `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `last_used_at`, `expires_at`, `revoked_at` | The API can't read `key_hash`: a function compares it |
 | `customers` | `org_id`, `name`, `email`, `phone`, `address`, `tax_id`, `credit_balance` | Personal data of payers |
 | `invoices` | `org_id`, `customer_id`, `number`, `status`, `subtotal`, `tax`, `total`, `amount_paid`, `amount_credited`, `due_date`, `created_by` | |
 | `invoice_sends` | `org_id`, `invoice_id`, `requested_by`, `recipient`, `status`, `next_attempt_at` | An authorized send. The job names this row, and the worker acts on it |
@@ -147,9 +147,9 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `reminder_settings` | `org_id`, `enabled`, `days_after_due[]`, `channels[]` | The schedule |
 | `reminders` | `org_id`, `invoice_id`, `requested_by` or `days_after_due` | Asked for by a person, or one step of the schedule, which happens once |
 | `reminder_messages` | `org_id`, `reminder_id`, `channel`, `recipient`, `status`, `next_attempt_at` | One message to one person. The daily SMS limit counts these rows |
-| `reports` | `org_id`, `name`, `definition` (jsonb) | |
-| `report_runs` | `org_id`, `report_id`, `storage_key`, `finished_at` | |
-| `exports` | `org_id`, `dataset`, `status`, `storage_key`, `requested_by` | |
+| `reports` | `org_id`, `name`, `definition` (jsonb), `updated_at` | Checked when it's saved, and again by the worker when it's used |
+| `report_runs` | `org_id`, `report_id`, `public_id`, `status`, `next_attempt_at`, `finished_at` | `public_id` is the file's name in the file store. Output counts only if it was asked for after the report last changed |
+| `exports` | `org_id`, `dataset`, `from_date`, `to_date`, `public_id`, `status`, `requested_by`, `api_key_id` | The same. The row outlives the file, as a record of who took what |
 | `referrals` | `org_id` (the referrer), `referred_org_id` (unique), `credited_at`, `credit_amount` | Added by a trigger, with the credit, when the referred organization sends its first invoice |
 | `sso_configs` | `org_id`, `issuer`, `client_id`, `client_secret_encrypted`, `enforced` | |
 | `sso_domains` | `org_id`, `domain`, `txt_token`, `status` | |
@@ -163,6 +163,7 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `duebird_api` | API | Enforced; the API sets `app.current_org` at the start of each transaction | Read and write on tenant tables; insert-only on `audit_events` |
 | `duebird_payments` | The API's payment event handler only, on its own connections | Enforced; `provider_events` has no single owner, so its policies name this role | The only role that adds payments or marks an invoice paid |
 | `duebird_worker` | General worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
+| `duebird_reader` | General worker, only while it reads the rows of a report or an export (`SET LOCAL ROLE`). It can't log in | Enforced | Read-only on the columns that a report or export can hold. The worker's own role can't read customers' contact details |
 | `duebird_recon` | Money worker | Enforced. A policy of its own lets it read every organization's `payments`, instead of `BYPASSRLS` | Read-only on `payments`, `refunds` and `provider_events`; counts a refund's attempts, and settles it through `settle_refund`; may delete events older than 13 months; writes its own runs and findings |
 
 A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).

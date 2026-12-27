@@ -19,6 +19,7 @@ services:
     volumes:
       - ../deploy/duebird-data/files/10-duebird-roles.sql:/docker-entrypoint-initdb.d/10-duebird-roles.sql:ro
       - ../deploy/duebird-data/files/11-duebird-service-roles.sql:/docker-entrypoint-initdb.d/11-duebird-service-roles.sql:ro
+      - ../deploy/duebird-data/files/12-duebird-reader-role.sql:/docker-entrypoint-initdb.d/12-duebird-reader-role.sql:ro
     tmpfs: [/var/lib/postgresql/data]
     healthcheck:
       # Over TCP: the setup phase listens on the socket only.
@@ -104,7 +105,7 @@ services:
       interval: 2s
       retries: 30
 
-  # Logos, PDFs and receipts (ADR-011). Not published: its management functions share the port.
+  # Logos, PDFs, receipts, reports and exports (ADR-011). Not published: its management functions share the port.
   files:
     image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
     read_only: true
@@ -123,7 +124,7 @@ services:
       interval: 2s
       retries: 30
 
-  # The bucket, encryption, and an account each for the API and the worker.
+  # The bucket, encryption, clean-up, and an account each for the API and the worker.
   files-setup:
     build: services/api
     command: ["node", "src/files/setup.js"]
@@ -321,6 +322,9 @@ services:
       FILES_PUBLIC_URL: http://localhost:${FILES_PORT:-8083}
       FILES_BUCKET: duebird
       FILES_PASSWORD: ${FILES_API_PASSWORD}
+      # Signs the public API's tokens, which name this address as their issuer.
+      API_URL: http://localhost:${API_PORT:-8080}
+      API_TOKEN_SIGNING_KEY: ${API_TOKEN_SIGNING_KEY:?set API_TOKEN_SIGNING_KEY in .env}
       # Endpoints' signing secrets are made from it, here and in worker-general.
       WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY}
       # Local only: lets the end-to-end test play the edge proxy from the host.
@@ -339,7 +343,6 @@ services:
       KEYCLOAK_ADMIN_CLIENT_ID: duebird-provisioner
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
       APP_URL: http://localhost:5173
-      API_URL: http://localhost:${API_PORT:-8080}
       PAY_URL: http://pay.localhost:5173
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"

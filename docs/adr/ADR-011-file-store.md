@@ -70,3 +70,9 @@ Heavy load, a crash in the middle of a write, and upgrading from one version to 
 - **The row is closed first, then the file goes, then the row.** So a deletion that was cut short leaves nothing that anyone can open, and asking again finishes it.
 - The name in the path is a random ID of its own. No answer of the API contains it, apart from the signed link.
 - A photo loses its camera data, such as where it was taken, but keeps which way up it goes.
+
+## Reports and exports (sprint 7, 2026-12-27)
+
+- **The worker adds `reports` and `exports`, and can't read them back.** The API reads them, to sign links, and can't add or delete.
+- **Clean-up rules delete exports after 7 days and reports after 90,** as ADR-007 decided. `setup.js` sets them on every deploy. The API stops giving out links shortly before that.
+- A link to an export works for 15 minutes, and every other link for 5.

@@ -102,7 +102,8 @@ keycloak:
 # keycloak.appUrl in the duebird-data chart.
 appUrl: ""
 
-# This API's own address, where Keycloak sends people back to. Set per environment; the same
+# This API's own address, where Keycloak sends people back to, and the issuer of the
+# tokens it signs. Set per environment; the same
 # as keycloak.apiUrl in the duebird-data chart.
 apiUrl: ""
 

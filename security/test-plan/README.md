@@ -45,7 +45,7 @@ If the integration suite becomes too slow for every pull request, keep Critical 
 
 ## The authorization matrix
 
-Broken access control is Duebird's biggest risk, and it's too large to test from memory. The matrix is **generated from the API contract**: 50 operations inside an organization × 13 kinds of caller = **650 expected answers**.
+Broken access control is Duebird's biggest risk, and it's too large to test from memory. The matrix is **generated from the API contract**: 51 operations inside an organization × 13 kinds of caller = **663 expected answers**.
 
 | Caller | Expected |
 |---|---|
@@ -66,7 +66,7 @@ Broken access control is Duebird's biggest risk, and it's too large to test from
 Three cases the table can't show:
 
 - `updateMember` needs recent MFA only when it makes someone an owner.
-- A viewer needs MFA for `createExport`.
+- A viewer needs MFA for `createExport` and `getExport`.
 - Operations outside an organization (sign-in, pay pages, staff routes) have their own tests: TC-AUTH, TC-PAY and TC-ADM.
 
 **Rule for P4:** the test reads the CSV and fails if an operation in the contract has no row. A new endpoint therefore can't be merged untested.

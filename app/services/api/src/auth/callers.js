@@ -1,6 +1,7 @@
 // From a verified token to the caller: the person, and the organizations this
 // session opens. It's looked up on every request and never remembered, so a
 // changed role or a removal counts at once (SC-ORG-4.1).
+import { isApiToken } from "./policy.js";
 import { InvalidTokenError } from "./tokens.js";
 
 export const domainOf = (email) => email.slice(email.lastIndexOf("@") + 1);
@@ -61,10 +62,35 @@ export function createCallerResolver({ database, domains }) {
         memberships: [Object.freeze({ ...scope, organizationName: name, role: member.role })], scope };
     });
 
+  // An API token opens the organization of its key and nothing else, and acts in the
+  // name of whoever created the key. It has no role: its scopes decide (policy.js). A
+  // key that was revoked or has expired takes its tokens with it at once.
+  async function resolveApiKey({ subject: keyId }) {
+    const organizationId = await database.resolveApiKey(keyId);
+    if (!organizationId) throw new InvalidTokenError("key_not_active");
+    return database.withOrganization({ organizationId }, async ({ organization, apiKeys }) => {
+      const { publicId, name } = await organization.get();
+      const key = await apiKeys.find(keyId);
+      const scope = { organizationId, organizationPublicId: publicId };
+      return {
+        user: { id: String(key.creatorId), publicId: key.creatorPublicId, displayName: key.creatorDisplayName },
+        apiKey: { id: String(key.id), publicId: keyId },
+        memberships: [Object.freeze({ ...scope, organizationName: name, role: null })],
+        scope,
+      };
+    });
+  }
+
+  const resolve = (session) => {
+    if (isApiToken(session)) return resolveApiKey(session);
+    if (session.view) return resolveView(session);
+    return session.provider ? resolveSso(session) : resolveDirect(session);
+  };
+
   return async function resolveCaller(session) {
-    const caller = session.view ? await resolveView(session) : session.provider ? await resolveSso(session) : await resolveDirect(session);
+    const caller = await resolve(session);
     // `scope`: the only organization this session may ever act in, or null.
-    return Object.freeze({ session, scope: null, ...caller });
+    return Object.freeze({ session, scope: null, apiKey: null, ...caller });
   };
 }
 

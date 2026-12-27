@@ -32,8 +32,9 @@ KUBECTL="${KUBECTL:-kubectl}"
 : "${FILES_MASTER_KEY:?set FILES_MASTER_KEY}"
 # What the API accepts. While the secret is being changed: "new,old" (ADR-001).
 PAYMENT_WEBHOOK_SECRETS="${PAYMENT_WEBHOOK_SECRETS:-$PAYMENT_WEBHOOK_SECRET}"
-# Generate a signing key if one isn't supplied.
-SIGNING_KEY="${SIGNING_KEY:-$(openssl rand -base64 48)}"
+# Signs the public API's tokens: an RSA key, PKCS #8 in base64 on one line. A new one is
+# made if none is supplied. That only ends the tokens in use, which last 15 minutes anyway.
+SIGNING_KEY="${SIGNING_KEY:-$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)}"
 
 # Optional: social sign-in. Then turn on keycloak.googleLogin or githubLogin in
 # the duebird-data chart's values.

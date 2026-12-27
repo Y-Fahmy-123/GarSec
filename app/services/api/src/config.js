@@ -3,6 +3,7 @@
 // stops the process at start; there are no default credentials.
 
 import { isIP } from "node:net";
+import { readSigningKey } from "./auth/api-tokens.js";
 
 function reader(env) {
   return (name) => {
@@ -95,6 +96,8 @@ export function loadConfig(env = process.env) {
       url: new URL(required("FILES_URL")).origin, publicUrl: new URL(required("FILES_PUBLIC_URL")).origin, bucket: required("FILES_BUCKET"),
       accessKey: "duebird-api", secretKey: required("FILES_PASSWORD"),
     },
+    // This API's own address, which the tokens it signs name as their issuer.
+    apiTokens: { issuer: apiUrl, signingKey: readSigningKey(required("API_TOKEN_SIGNING_KEY")) },
     webhookSigningKey: webhookKey(required("WEBHOOK_SIGNING_KEY")),
     // Addresses or subnets of the edge proxy, comma-separated. Only these may
     // name the client in X-Forwarded-For; when empty, the header is ignored.

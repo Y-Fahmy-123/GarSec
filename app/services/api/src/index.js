@@ -1,5 +1,6 @@
 // Entry point: reads the configuration, connects the parts, and listens.
 import { createApp } from "./app.js";
+import { createApiTokens } from "./auth/api-tokens.js";
 import { createKeycloak } from "./auth/keycloak.js";
 import { createStaffTokenVerifier } from "./auth/staff-tokens.js";
 import { createTokenVerifier } from "./auth/tokens.js";
@@ -30,8 +31,9 @@ const providerHttp = createSafeClient({ allowedOrigins: [config.payments.url], i
 const filesHttp = createSafeClient({ allowedOrigins: [config.files.url], internal: true });
 const rateLimitStore = createRedisStore(config.redisUrl);
 const jobs = createPublisher(config.jobsRedisUrl);
+const apiTokens = createApiTokens({ ...config.apiTokens, audience: config.keycloak.audience });
 
-const verifyToken = createTokenVerifier(config.keycloak, keycloakHttp);
+const verifyToken = createTokenVerifier(config.keycloak, keycloakHttp, apiTokens);
 
 const app = createApp({
   database,
@@ -42,6 +44,7 @@ const app = createApp({
   jobs,
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
   verifyToken,
+  apiTokens,
   sessionStore: rateLimitStore, // the same instance (ADR-004)
   signInWays: signInWays(config, { verifyToken, verifyStaffToken: createStaffTokenVerifier(config.keycloak, keycloakHttp) }),
   appUrl: config.appUrl,

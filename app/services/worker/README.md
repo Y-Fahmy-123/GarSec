@@ -4,7 +4,7 @@ Duebird's background jobs ([ADR-004](../../../docs/adr/ADR-004-job-queue.md)): P
 
 | Process | Jobs | Database role | Secrets |
 |---|---|---|---|
-| `worker-general` (`src/general.py`) | `general.send_invoice`, `general.render_pdf`, `general.send_reminder`, `general.deliver_webhook`, a sweep for each, and `general.plan_reminders` | `duebird_worker` | Its own Redis, database and file store passwords, the tax and SMS providers' keys, and the key that webhook signing secrets are made from |
+| `worker-general` (`src/general.py`) | `general.send_invoice`, `general.render_pdf`, `general.send_reminder`, `general.deliver_webhook`, `general.run_report`, `general.run_export`, a sweep for each, `general.plan_reminders` and `general.plan_reports` | `duebird_worker`, and `duebird_reader` while it reads rows for a report or export | Its own Redis, database and file store passwords, the tax and SMS providers' keys, and the key that webhook signing secrets are made from |
 | `worker-money` (`src/money.py`) | `money.refund` and its sweep, `money.reconcile`, `money.purge_events` | `duebird_recon` | The same, and **the payment provider's key** |
 | `scheduler` (`src/beat.py`) | None. Adds the recurring ones to the queues | None | Its Redis password |
 
@@ -16,7 +16,7 @@ The other two refuse to start if they are given the provider's key.
 2. **It acts on the row.** Lock it, check that its state allows the work, and take every value from the database (SC-X.14).
 3. **Running it twice is harmless** (SC-X.13). Record the step before doing what can't be undone.
 4. **It logs IDs and outcomes only.** An error leaves the job as its type, never its text.
-5. Outbound HTTP goes through `src/http/safe_client.py` (`public_client` there for an address that a customer chose), SQL lives in `src/db/`, email goes through `src/mail.py`, text messages through `src/sms.py`, and files through `src/files.py`. HTML comes from the templates in `src/documents/`, where every value is escaped.
+5. Outbound HTTP goes through `src/http/safe_client.py` (`public_client` there for an address that a customer chose), SQL lives in `src/db/`, email goes through `src/mail.py`, text messages through `src/sms.py`, and files through `src/files.py`. Rows for a file are selected in `src/db/table_queries.py`, and a CSV is written by `src/csv_files.py`, which keeps formulas out. HTML comes from the templates in `src/documents/`, where every value is escaped.
 
 ## Test
 
