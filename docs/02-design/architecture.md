@@ -113,6 +113,7 @@ flowchart TB
 | **PostgreSQL** | System of record; tenant isolation by row-level security | — | ADR-002 |
 | **Redis (sessions)** | Sessions and rate-limit counters; API only | — | ADR-004, ADR-005 |
 | **Redis (jobs)** | Celery broker and results | — | ADR-004 |
+| **Files gateway** | The `files.` host: forwards signed downloads to the file store and nothing else | RustFS | ADR-007, ADR-011 |
 | **RustFS** | File store: receipts, logos, PDFs, report outputs, exports | — | ADR-007, ADR-011 |
 | **Keycloak** | Password sign-in, MFA, brokering of tenant identity providers. Three realms: customers, tenant SSO, staff. Has its own database and role on the PostgreSQL server | Tenant identity providers | ADR-005 |
 
@@ -138,6 +139,7 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `amount_refunded`, `currency`, `status` | |
 | `refunds` | `org_id`, `payment_id`, `amount`, `status`, `idempotency_key`, `requested_by` | |
 | `credit_notes` | `org_id`, `invoice_id`, `amount`, `reason`, `idempotency_key`, `created_by` | |
+| `invoice_pdfs` | `org_id`, `invoice_id`, `public_id`, `status`, `next_attempt_at` | A request for a PDF, then the PDF. `public_id` is its name in the file store |
 | `abuse_reports` | `org_id`, `pay_link_id`, `reason` | From the link in every invoice email |
 | `checkout_sessions` | `org_id`, `invoice_id`, `provider_session_id`, `amount`, `currency`, `status` | At most one open per invoice; events must match it |
 | `provider_events` | `event_id` (unique), `type`, `raw_body`, `signature`, `held_reason`, `received_at` | Runs each payment event once; the signed body is kept as evidence for 13 months |

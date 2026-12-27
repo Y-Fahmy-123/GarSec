@@ -45,3 +45,11 @@ Invoices need to look exactly like the web preview, with the organization's logo
 **After the spike and threat model (2026-12-23)**
 
 - Custom seccomp profile for this container (spike 3).
+
+**When it was built (sprint 4, 2026-12-27)**
+
+- **The seccomp profile is generated, and flat.** Docker's own file allows calls such as `mount` and `bpf` only together with a capability. A Kubernetes node ignores those conditions, so the spike's file would have allowed them all there. [`make.py`](../../app/services/renderer/seccomp/make.py) works the conditions out first.
+- **The network wall is two walls.** In Compose the renderer has a network with nobody on it but `worker-general`. In the cluster the namespace's general rules leave it out, because policies add up, and one of its own lets the worker in.
+- **Only issued invoices have a PDF,** made when someone first asks. A draft has no tax yet. What an issued invoice says never changes, and the database refuses to change its amounts, so one PDF is enough.
+- **The PDF names the customer and their tax ID only.** Their address would outlive a deleted customer (SC-CUS-1.2).
+- **Tax is asked for when the invoice is sent,** and the worker holds the invoice after three failed tries.

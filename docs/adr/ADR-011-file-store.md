@@ -56,3 +56,10 @@ With the kind first, one rule for `exports/` covers every organization.
 ## Not tested
 
 Heavy load, a crash in the middle of a write, and upgrading from one version to the next.
+
+## When it was built (sprint 4, 2026-12-27)
+
+- The `files.` host is a small Caddy of its own, [`files-gateway`](../../deploy/duebird-data/files/files-gateway.Caddyfile). It adds `nosniff`, which RustFS doesn't send, and forwards signed `GET` requests for the kinds that exist.
+- Only `logos` and `pdfs` exist so far. The API's account adds logos and reads both. The worker's adds PDFs and reads logos. The other kinds are added with their features, in [`setup.js`](../../app/services/api/src/files/setup.js) and the gateway.
+- **A replaced logo stays in the store,** because no account may delete and no clean-up rule can tell which one is in use.
+- `/health` answers "ok" before the store can hold anything. Use `/health/ready`.
