@@ -32,14 +32,28 @@ class Database:
         with self._transaction() as connection:
             return [str(row["id"]) for row in connection.execute("SELECT take_due_invoice_sends(%s) AS id", [at_most])]
 
+    def organization_of_pdf(self, pdf_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_invoice_pdf(%s) AS id", [pdf_id]).fetchone()["id"]
+
+    def take_due_pdfs(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_invoice_pdfs(%s) AS id", [at_most])]
+
     @contextmanager
-    def organization(self, organization_id):
+    def _inside(self, organization_id, repository):
         with self._transaction() as connection:
             connection.execute("SELECT set_config('app.current_org', %s, true)", [str(organization_id)])
-            yield Sends(connection, organization_id)
+            yield repository(connection, organization_id)
+
+    def organization(self, organization_id):
+        return self._inside(organization_id, Sends)
+
+    def pdfs(self, organization_id):
+        return self._inside(organization_id, Pdfs)
 
 
-class Sends:
+class Repository:
     def __init__(self, connection, organization_id):
         self._connection = connection
         self._organization_id = organization_id
@@ -47,11 +61,15 @@ class Sends:
     def _run(self, text, **values):
         return self._connection.execute(text, {"organization": self._organization_id, **values})
 
+
+class Sends(Repository):
+
     def lock(self, send_id):
         """The send and its invoice, or None. The invoice is locked first, like
         everywhere else."""
         invoice = self._run(
-            """SELECT i.id, i.number, i.status, i.currency, i.total - i.amount_paid - i.amount_credited AS due, i.due_date
+            """SELECT i.id, i.number, i.status, i.currency, i.subtotal,
+                      i.total - i.amount_paid - i.amount_credited AS due, i.due_date
                  FROM invoices i WHERE i.organization_id = %(organization)s AND i.id = (
                    SELECT s.invoice_id FROM invoice_sends s WHERE s.organization_id = %(organization)s AND s.public_id = %(send)s)
                  FOR UPDATE""", send=send_id).fetchone()
@@ -63,6 +81,14 @@ class Sends:
     def organization_name(self):
         # nosemgrep: sql-without-organization -- this table's own ID is the organization
         return self._run("SELECT name FROM organizations WHERE id = %(organization)s").fetchone()["name"]
+
+    def apply_tax(self, invoice, tax):
+        """Only while it's a draft; the database holds the worker to that too."""
+        self._run(
+            """UPDATE invoices SET tax = %(tax)s, total = subtotal + %(tax)s, tax_rate = %(rate)s, updated_at = now(),
+                      tax_jurisdiction_code = %(code)s, tax_jurisdiction = %(name)s
+                WHERE organization_id = %(organization)s AND id = %(invoice)s AND status = 'draft'""",
+            invoice=invoice["id"], tax=tax.amount, rate=tax.rate, code=tax.jurisdiction_code, name=tax.jurisdiction)
 
     def claim(self, send, invoice, token_hash, report_token_hash):
         self._run(
@@ -83,9 +109,9 @@ class Sends:
     def cancel(self, send):
         self._end(send, "cancelled")
 
-    def give_up(self, send):
+    def give_up(self, send, error):
         self._remove_link(send)
-        self._end(send, "failed")
+        self._end(send, "failed", error=error)
 
     def try_later(self, send, minutes):
         self._remove_link(send)
@@ -93,13 +119,52 @@ class Sends:
             """UPDATE invoice_sends SET status = 'queued', next_attempt_at = now() + make_interval(mins => %(minutes)s)
                 WHERE organization_id = %(organization)s AND id = %(send)s""", send=send["id"], minutes=minutes)
 
-    def _end(self, send, status, uncertain=False):
+    def count_attempt(self, send):
+        """For an attempt that ended before `claim`, which counts the others."""
+        self._run("UPDATE invoice_sends SET attempts = attempts + 1 WHERE organization_id = %(organization)s AND id = %(send)s", send=send["id"])
+
+    def _end(self, send, status, uncertain=False, error=None):
         self._run(
-            """UPDATE invoice_sends SET status = %(status)s, uncertain = %(uncertain)s, finished_at = now()
-                WHERE organization_id = %(organization)s AND id = %(send)s""", send=send["id"], status=status, uncertain=uncertain)
+            """UPDATE invoice_sends SET status = %(status)s, uncertain = %(uncertain)s, error = %(error)s, finished_at = now()
+                WHERE organization_id = %(organization)s AND id = %(send)s""", send=send["id"], status=status, uncertain=uncertain, error=error)
 
     def _remove_link(self, send):
         self._run("DELETE FROM pay_links WHERE organization_id = %(organization)s AND send_id = %(send)s", send=send["id"])
+
+
+class Pdfs(Repository):
+    def queued(self, pdf_id):
+        """The request, or None if it's done, failed or not this organization's."""
+        return self._run(
+            """SELECT id, public_id, invoice_id, attempts FROM invoice_pdfs
+                WHERE organization_id = %(organization)s AND public_id = %(pdf)s AND status = 'queued' FOR UPDATE""", pdf=pdf_id).fetchone()
+
+    def content(self, invoice_id):
+        """All that an invoice shows. None if it isn't issued, or is void."""
+        invoice = self._run(
+            """SELECT i.number, i.currency, i.subtotal, i.tax, i.total, i.due_date, i.issued_at, i.notes, i.tax_rate, i.tax_jurisdiction,
+                      coalesce(i.customer_name, c.name) AS customer_name, coalesce(i.customer_tax_id, c.tax_id) AS customer_tax_id
+                 FROM invoices i LEFT JOIN customers c ON c.organization_id = %(organization)s AND c.id = i.customer_id
+                WHERE i.organization_id = %(organization)s AND i.id = %(invoice)s AND i.status IN ('sent', 'partially_paid', 'paid')""",
+            invoice=invoice_id).fetchone()
+        if not invoice:
+            return None
+        lines = self._run(
+            """SELECT description, quantity, unit_amount FROM invoice_line_items
+                WHERE organization_id = %(organization)s AND invoice_id = %(invoice)s ORDER BY position""", invoice=invoice_id).fetchall()
+        # nosemgrep: sql-without-organization -- this table's own ID is the organization
+        seller = self._run("SELECT public_id, name, logo_id, logo_type FROM organizations WHERE id = %(organization)s").fetchone()
+        return {"invoice": invoice, "lines": lines, "seller": seller}
+
+    def finish(self, pdf, status):
+        self._run(
+            """UPDATE invoice_pdfs SET status = %(status)s, finished_at = now()
+                WHERE organization_id = %(organization)s AND id = %(pdf)s AND status = 'queued'""", pdf=pdf["id"], status=status)
+
+    def try_later(self, pdf, minutes):
+        self._run(
+            """UPDATE invoice_pdfs SET attempts = attempts + 1, next_attempt_at = now() + make_interval(mins => %(minutes)s)
+                WHERE organization_id = %(organization)s AND id = %(pdf)s AND status = 'queued'""", pdf=pdf["id"], minutes=minutes)
 
 
 class ReconciliationDatabase:

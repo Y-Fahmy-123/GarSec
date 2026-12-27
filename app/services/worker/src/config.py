@@ -27,9 +27,19 @@ def refuse_provider_key(env=os.environ):
         raise RuntimeError("PAYMENT_PROVIDER_KEY belongs to worker-money only")
 
 
-def provider(env=os.environ):
-    url = required("PAYMENT_PROVIDER_URL", env).rstrip("/")
-    is_mock = env.get("PAYMENT_PROVIDER_IS_MOCK") == "true"
+def vendor(name, env=os.environ):
+    """A vendor's address and key: `PAYMENT_PROVIDER` or `TAX_PROVIDER`."""
+    url = required(f"{name}_URL", env).rstrip("/")
+    is_mock = env.get(f"{name}_IS_MOCK") == "true"
     if not is_mock and urlsplit(url).scheme != "https":
-        raise RuntimeError("PAYMENT_PROVIDER_URL must be https, except for the mock")
-    return {"url": url, "key": required("PAYMENT_PROVIDER_KEY", env), "is_mock": is_mock}
+        raise RuntimeError(f"{name}_URL must be https, except for the mock")
+    return {"url": url, "key": required(f"{name}_KEY", env), "is_mock": is_mock}
+
+
+def provider(env=os.environ):
+    return vendor("PAYMENT_PROVIDER", env)
+
+
+def files(env=os.environ):
+    return {"url": required("FILES_URL", env).rstrip("/"), "bucket": required("FILES_BUCKET", env),
+            "access_key": "duebird-worker", "secret_key": required("FILES_PASSWORD", env)}

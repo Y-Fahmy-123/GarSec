@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 import redis
 
+from .conftest import answer_json
+
 GOLDEN = json.loads((Path(__file__).parent / "published-job.json").read_text())
 MARK = Path("/tmp/pickle-ran")
 
@@ -39,7 +41,9 @@ def environment(name, smtp_port=1, **extra):
     user = {"general": "duebird_worker", "money": "duebird_recon"}.get(name)
     return {"PATH": os.environ["PATH"], "HOME": "/tmp", "JOBS_REDIS_HOST": "redis", "JOBS_REDIS_PASSWORD": name, "DATABASE_HOST": "postgres",
             "DATABASE_NAME": "duebird", **({"DATABASE_PASSWORD": "test"} if user else {}), "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(smtp_port),
-            "SMTP_FROM": "no-reply@duebird.test", "PAY_URL": "https://pay.duebird.test", **extra}
+            "SMTP_FROM": "no-reply@duebird.test", "PAY_URL": "https://pay.duebird.test",
+            **({"FILES_URL": "http://files:9000", "FILES_BUCKET": "duebird", "FILES_PASSWORD": "worker-password", "RENDERER_URL": "http://renderer:9000",
+                "TAX_PROVIDER_URL": "https://tax.test", "TAX_PROVIDER_KEY": "tax-key"} if name == "general" else {}), **extra}
 
 
 class Process:
@@ -78,9 +82,10 @@ def start(tmp_path):
     [process.stop() for process in running]
 
 
-def test_the_general_worker_runs_the_apis_job_and_refuses_everything_else(world, smtp, start):
+def test_the_general_worker_runs_the_apis_job_and_refuses_everything_else(world, smtp, web, start):
     MARK.unlink(missing_ok=True)
-    worker = start("general", environment("general", smtp.server_address[1]))
+    web.answer = lambda handler: answer_json(handler, {"rate": "0", "jurisdictionCode": "AE", "jurisdictionName": "Dubai"})
+    worker = start("general", environment("general", smtp.server_address[1], TAX_PROVIDER_URL=web.origin, TAX_PROVIDER_IS_MOCK="true"))
     worker.wait_for("ready.")
     queue = client("api")
     organization = world.organization()
@@ -116,7 +121,6 @@ def test_the_general_worker_runs_the_apis_job_and_refuses_everything_else(world,
 
 
 def test_the_money_worker_compares_and_the_scheduler_can_ask_it(world, web, start):
-    from .conftest import answer_json
     web.answer = lambda handler: answer_json(handler, {"payments": [], "hasMore": False})
     worker = start("money", environment("money", PAYMENT_PROVIDER_URL=web.origin, PAYMENT_PROVIDER_IS_MOCK="true", PAYMENT_PROVIDER_KEY="the-key"))
     scheduler = start("beat", environment("beat"))

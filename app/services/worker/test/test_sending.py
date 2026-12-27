@@ -16,8 +16,8 @@ PAY = "https://pay.duebird.test"
 
 
 @pytest.fixture
-def run(database, mailer):
-    return lambda send_id: send_invoice(database, mailer, PAY, send_id)
+def run(database, mailer, no_tax):
+    return lambda send_id: send_invoice(database, mailer, PAY, no_tax, send_id)
 
 
 def text_of(content):
@@ -91,7 +91,7 @@ class Killed(BaseException):
 
 
 @pytest.mark.parametrize("email_left", [True, False])
-def test_a_worker_that_dies_halfway_never_causes_a_second_email(world, database, mailer, smtp, run, logs, email_left):
+def test_a_worker_that_dies_halfway_never_causes_a_second_email(world, database, mailer, no_tax, smtp, run, logs, email_left):
     organization = world.organization()
     invoice = world.invoice(organization)
     send_id = world.send(organization, invoice)
@@ -103,7 +103,7 @@ def test_a_worker_that_dies_halfway_never_causes_a_second_email(world, database,
             raise Killed
 
     with pytest.raises(Killed):
-        send_invoice(database, Dying(), PAY, send_id)
+        send_invoice(database, Dying(), PAY, no_tax, send_id)
     run(send_id)  # handed out again, while the first might still be alive
     assert world.send_row(send_id)["status"] == "sending" and world.invoice_row(invoice)["status"] == "draft"
     world.sql("UPDATE invoice_sends SET claimed_at = now() - interval '11 minutes', next_attempt_at = now()")
@@ -169,7 +169,7 @@ def test_the_row_decides_not_the_job(world, smtp, run, state):
     assert world.send_row(send_id)["status"] == ("queued" if state == "missing" else "cancelled")
 
 
-def test_an_invoice_voided_while_the_email_is_going_out_stays_void(world, database, mailer):
+def test_an_invoice_voided_while_the_email_is_going_out_stays_void(world, database, mailer, no_tax):
     organization = world.organization()
     invoice = world.invoice(organization)
 
@@ -178,7 +178,7 @@ def test_an_invoice_voided_while_the_email_is_going_out_stays_void(world, databa
             world.sql("UPDATE invoices SET status = 'void' WHERE id = %s", invoice["id"])
             mailer.send(*message)
 
-    send_invoice(database, Voiding(), PAY, world.send(organization, invoice))
+    send_invoice(database, Voiding(), PAY, no_tax, world.send(organization, invoice))
     assert world.invoice_row(invoice)["status"] == "void"
 
 

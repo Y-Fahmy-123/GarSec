@@ -8,10 +8,14 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from decimal import Decimal
 from psycopg.rows import dict_row
 
 from src.db.database import Database, ReconciliationDatabase
+from src.files import FileStore
 from src.mail import Mailer
+from src.rendering import Renderer
+from src.tax import Tax
 
 
 def settings(user):
@@ -83,6 +87,27 @@ def recon_database():
     return ReconciliationDatabase(settings("duebird_recon"))
 
 
+class NoTax:
+    """For tests about something else: an honest provider, somewhere without tax."""
+    def tax_on(self, subtotal, currency):
+        return Tax(0, Decimal(0), "AE", "Nowhere")
+
+
+@pytest.fixture
+def no_tax():
+    return NoTax()
+
+
+@pytest.fixture
+def files():
+    return FileStore("http://files:9000", "duebird", "duebird-worker", "worker-password")
+
+
+@pytest.fixture
+def renderer():
+    return Renderer("http://renderer:9000")
+
+
 class FakeSmtp(socketserver.ThreadingTCPServer):
     """A mail server that can refuse, or hang up after it has taken the message."""
     allow_reuse_address = daemon_threads = True
@@ -136,11 +161,15 @@ def web():
             server.requests.append((self.path, self.headers.get("Authorization")))
             server.answer(self)
 
+        def do_POST(self):
+            server.bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.do_GET()
+
         def log_message(self, *_):
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    server.requests, server.origin = [], f"http://127.0.0.1:{server.server_port}"
+    server.requests, server.bodies, server.origin = [], [], f"http://127.0.0.1:{server.server_port}"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
     server.shutdown()
