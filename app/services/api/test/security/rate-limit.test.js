@@ -9,9 +9,9 @@ import { clientKey } from "../../src/ratelimit/client-ip.js";
 import { delta, memoryStore, nile, startWorld } from "../support/world.js";
 
 const contract = parse(await readFile(new URL("../../../../../api/openapi.yaml", import.meta.url), "utf8"));
-// `sensitive` counts the organization, after sign-in. Without one, those routes
-// stop at the `standard` limit of the address.
-const PER_MINUTE = { "public-auth": 10, standard: 300, sensitive: 300, "webhook-in": 600 };
+// `sensitive` and `money` count the organization, after sign-in. Without one, those
+// routes stop at the `standard` limit of the address.
+const PER_MINUTE = { "public-auth": 10, standard: 300, sensitive: 300, money: 300, "webhook-in": 600 };
 
 // Two APIs, one of them behind a trusted proxy. Each test starts with fresh
 // counters and its own clock.

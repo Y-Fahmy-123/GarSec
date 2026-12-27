@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { createApp } from "../../src/app.js";
-import { parameters, schemas } from "../../src/contract.js";
+import { headers, parameters, schemas } from "../../src/contract.js";
 import { startWorld } from "../support/world.js";
 
 const contract = parse(await readFile(new URL("../../../../../api/openapi.yaml", import.meta.url), "utf8"));
@@ -37,6 +37,10 @@ test("query parameters match the contract", () => {
   for (const [key, { name, schema }] of Object.entries(parameters)) {
     const declared = contract.components.parameters[key];
     assert.deepEqual([name, schema, "query"], [declared.name, declared.schema, declared.in], key);
+  }
+  for (const [key, { name, schema }] of Object.entries(headers)) {
+    const declared = contract.components.parameters[key];
+    assert.deepEqual([name, schema, "header", true], [declared.name, declared.schema, declared.in, declared.required], key);
   }
 });
 
@@ -72,6 +76,9 @@ test("answers hold only fields in the contract", async () => {
     const customers = "/v1/orgs/{orgId}/customers";
     const invoices = "/v1/orgs/{orgId}/invoices";
     const { payToken } = await world.deliver((await world.addInvoice(a)).id);
+    const credited = (await world.addInvoice(a)).id;
+    await world.issue(credited);
+    const [{ public_id: paymentId }] = await world.pay(credited, "succeeded", 500);
     const { json: domain } = await world.call("POST", `${org}/sso/domains`, { token, body: { domain: "two.test" } });
     const calls = [
       ["get", "/v1/me", "/v1/me"], ["get", "/v1/orgs/{orgId}", org], ["get", "/v1/orgs/{orgId}/members", `${org}/members`],
@@ -91,9 +98,12 @@ test("answers hold only fields in the contract", async () => {
       ["get", "/v1/pay/{payToken}", `/v1/pay/${payToken}`], ["post", "/v1/pay/{payToken}/checkout", `/v1/pay/${payToken}/checkout`],
       ["post", `${invoices}/{invoiceId}/void`, `${org}/invoices/${invoice.id}/void`],
       ["post", `${invoices}/bulk`, `${org}/invoices/bulk`, { action: "void", invoiceIds: [invoice.id] }],
+      ["post", "/v1/orgs/{orgId}/payments/{paymentId}/refunds", `${org}/payments/${paymentId}/refunds`, { amount: 1, reason: "Damaged" }],
+      ["post", `${invoices}/{invoiceId}/credit-notes`, `${org}/invoices/${credited}/credit-notes`, { amount: 1, reason: "Discount" }],
+      ["get", "/v1/orgs/{orgId}/credit-notes", `${org}/credit-notes`],
     ];
-    for (const [method, path, url, body] of calls) {
-      const { status, json } = await world.call(method.toUpperCase(), url, { token, body });
+    for (const [i, [method, path, url, body]] of calls.entries()) {
+      const { status, json } = await world.call(method.toUpperCase(), url, { token, body, headers: { "idempotency-key": `contract-test-${i}-key` } });
       const response = contract.paths[path][method].responses[status];
       assert.ok(response?.content, `${method} ${path} -> ${status}`);
       assertWithin(json, response.content["application/json"].schema, path);

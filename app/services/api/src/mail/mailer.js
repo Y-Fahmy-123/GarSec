@@ -34,5 +34,10 @@ export function createMailer({ host, port, from, appUrl }) {
       `${change}\nOrganization: ${organizationName}`,
       "If you didn't expect this, check your organization's members and sign-in settings.",
     ]),
+    // SC-RFD-1.4, and the daily limits on money: owners hear about those too.
+    moneyNotice: ({ email, organizationName, change }) => send(email, "Refunds and credit notes in your Duebird organization", [
+      `${change}\nOrganization: ${organizationName}`,
+      "If you didn't expect this, check your organization's members and API keys now.",
+    ]),
   };
 }

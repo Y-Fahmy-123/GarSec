@@ -134,6 +134,24 @@ export const schemas = {
       data: { type: "object" },
     },
   },
+  RefundCreate: {
+    type: "object",
+    required: ["amount", "reason"],
+    additionalProperties: false,
+    properties: {
+      amount: { type: "integer", minimum: 1, maximum: 100000000000, description: "Amount in minor units (cents). Never a float." },
+      reason: { type: "string", minLength: 3, maxLength: 500 },
+    },
+  },
+  CreditNoteCreate: {
+    type: "object",
+    required: ["amount", "reason"],
+    additionalProperties: false,
+    properties: {
+      amount: { type: "integer", minimum: 1, maximum: 100000000000, description: "Amount in minor units (cents). Never a float." },
+      reason: { type: "string", minLength: 3, maxLength: 500 },
+    },
+  },
   BulkRequest: {
     type: "object",
     required: ["action", "invoiceIds"],
@@ -155,6 +173,11 @@ export const parameters = {
     name: "sort", schema: { type: "string", enum: ["dueDate", "-dueDate", "total", "-total", "createdAt", "-createdAt"] },
   },
   expand: { name: "expand", schema: { type: "array", maxItems: 2, items: { type: "string", enum: ["customer", "createdBy"] } } },
+};
+
+// Request headers, in the same way.
+export const headers = {
+  idempotencyKey: { name: "Idempotency-Key", schema: { type: "string", minLength: 16, maxLength: 64 } },
 };
 
 const ajv = new Ajv({ strict: true });
@@ -179,6 +202,13 @@ export function validateBody(schemaName) {
 // For a request that must carry nothing, such as startCheckout (SC-PAY-1.1).
 export const refuseBody = (req, _res, next) =>
   next(req.get("transfer-encoding") || Number(req.get("content-length") ?? 0) !== 0 ? badRequest() : undefined);
+
+// For operations that move money. Leaves the key in `req.idempotencyKey`.
+const isIdempotencyKey = ajv.compile(headers.idempotencyKey.schema);
+export function requireIdempotencyKey(req, _res, next) {
+  req.idempotencyKey = req.get(headers.idempotencyKey.name);
+  return next(isIdempotencyKey(req.idempotencyKey) ? undefined : badRequest());
+}
 
 // Leaves the checked values in `req.filters`. As in a body, anything the
 // contract doesn't name is refused.

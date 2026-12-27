@@ -29,7 +29,7 @@ const isPayment = (data) => isId(data.paymentId) && Number.isSafeInteger(data.am
 
 // Resolves to why a person has to look at this event, or null if all is well.
 async function apply(type, data, repositories) {
-  if (type !== "payment.succeeded" && type !== "payment.failed") return "refunds_not_supported"; // E7
+  if (type !== "payment.succeeded" && type !== "payment.failed") return "refunds_not_supported"; // worker-money asks the provider itself, so a person looks at these
   if (!repositories) return "unknown_session";
   const { invoice, session } = await repositories.session(data.checkoutSessionId);
   const hold = async (reason) => {
