@@ -7,4 +7,6 @@ from datetime import datetime, timezone
 
 def log(event, **fields):
     at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-    print(json.dumps({"at": at, "event": event, **fields}, default=str), file=sys.stderr, flush=True)
+    # In one piece, so that two threads can't end up on one line.
+    sys.stderr.write(json.dumps({"at": at, "event": event, **fields}, default=str) + "\n")
+    sys.stderr.flush()
