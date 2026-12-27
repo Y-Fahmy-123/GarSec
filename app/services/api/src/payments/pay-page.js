@@ -9,7 +9,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43,64}$/;
 
 const amountDue = ({ total, amountPaid, amountCredited }) => Math.max(0, Number(total) - Number(amountPaid) - Number(amountCredited));
 
-export function createPayPage({ database, provider, log }) {
+export function createPayPage({ database, provider, documents, log }) {
   async function open(token, work) {
     if (!TOKEN.test(token)) throw notFound();
     const hash = hashToken(token);
@@ -48,6 +48,12 @@ export function createPayPage({ database, provider, log }) {
         { description, quantity: Number(quantity), unitAmount: Number(unitAmount) })),
       status: invoice.status,
     })),
+
+    // The PDF of the one invoice the link opens (SC-PAY-1.2). Null while it's made.
+    async pdf(token, requestId) {
+      const finish = await open(token, (repositories, invoice) => documents.prepare(repositories, invoice, requestId));
+      return finish();
+    },
 
     // Amount and currency come from the stored invoice (SC-PAY-1.1). The checkout
     // is reserved first, and the database allows one per invoice, so two tabs end

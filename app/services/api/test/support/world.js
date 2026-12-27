@@ -7,13 +7,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createApp } from "../../src/app.js";
 import { createKeycloak } from "../../src/auth/keycloak.js";
 import { createTokenVerifier } from "../../src/auth/tokens.js";
-import { createPublicClient, createSafeClient } from "../../src/http/safe-client.js";
+import { createPublicClient, createSafeClient, OutboundError } from "../../src/http/safe-client.js";
+import { createFileStore } from "../../src/files/store.js";
 import { createProvider } from "../../src/payments/provider.js";
 import { hashToken, newToken } from "../../src/random.js";
 import { createMockProvider, sign } from "../../../../thirdparty/payment-provider/server.mjs";
 import { startDatabase } from "./database.js";
 import { seconds, startKeycloak } from "./keycloak.js";
 
+export const FILES = "https://files.duebird.test";
 export const nile = { organizationName: "Nile Design", email: "owner@nile.test" };
 export const delta = { organizationName: "Delta Foods", email: "owner@delta.test" };
 
@@ -43,6 +45,7 @@ export async function startWorld({
   const mail = []; // { kind, email, token, ... }
   const dns = new Map(); // name -> TXT value, or an Error to throw
   const jobs = []; // { name, args }
+  const stored = new Map(); // key -> { body, type }: the file store's content
   const state = { mailFails: false, jobsFail: false };
   // The mock provider itself, delivering its events to this API.
   const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret"].map((name) => [name, randomBytes(24).toString("hex")]));
@@ -64,6 +67,15 @@ export async function startWorld({
     webhookSecrets: [randomBytes(24).toString("hex"), secrets.webhookSecret], // two, as during a rotation
     provider: createProvider({
       url: providerOrigin(), checkoutKey: secrets.checkoutKey, checkoutOrigin: providerOrigin(), payUrl: "https://pay.duebird.test" }, providerHttp),
+    files: {
+      ...createFileStore({ url: "http://files", publicUrl: FILES, bucket: "duebird", accessKey: "duebird-api", secretKey: "files-secret" }, {
+        async request(target, { method, body, headers }) {
+          if (state.filesFail) throw new OutboundError("request_failed");
+          if (method !== "PUT") throw new Error("the API only adds files");
+          stored.set(new URL(target).pathname, { body, type: headers["content-type"] });
+          return { status: 200 };
+        } }),
+    },
     jobs: {
       async publish(name, args) {
         if (state.jobsFail) throw new Error("redis is down");
@@ -98,7 +110,8 @@ export async function startWorld({
         ...(token && { authorization: `Bearer ${token}` }),
         ...headers,
       },
-      body: body === undefined || typeof body === "string" ? body : JSON.stringify(body),
+      body: body === undefined || typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body),
+      redirect: "manual",
     });
     const text = await res.text();
     return { status: res.status, headers: res.headers, text, json: text ? JSON.parse(text) : undefined };
@@ -151,7 +164,7 @@ export async function startWorld({
   }
 
   return {
-    app, db, keycloak, logs, mail, dns, state, jobs, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
+    app, db, keycloak, logs, mail, dns, state, jobs, stored, mock, secrets, call, until, mailTo, logged, signIn, signInThrough, signUp, invite, join,
 
     // Everyone in the test plan. Resolves to { a, b }: { id, owner, accountant,
     // viewer, members: { role: Member } }.
@@ -192,6 +205,9 @@ export async function startWorld({
          SELECT organization_id, invoice_id, id, $2, $3 FROM send`, [invoiceId, hashToken(payToken), hashToken(reportToken)]);
       return { payToken, reportToken };
     },
+    // What the worker does with a PDF: finishes the request.
+    finishPdf: (invoiceId, status = "ready") => db.inspect(
+      "UPDATE invoice_pdfs SET status = $2 WHERE status = 'queued' AND invoice_id = (SELECT id FROM invoices WHERE public_id = $1) RETURNING public_id", [invoiceId, status]),
     // An event as the provider would sign it. `sent` changes what is sent after that.
     event(body, { seconds, secret = secrets.webhookSecret, sent = {} } = {}) {
       const bytes = Buffer.from(typeof body === "string" ? body : JSON.stringify(body));

@@ -225,8 +225,14 @@ paths:
               type: string
               format: binary
               maxLength: 1048576
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Logo stored
@@ -238,6 +244,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: standard
@@ -1334,15 +1342,24 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
-        '200':
-          description: PDF
-          content:
-            application/pdf:
+        '302':
+          description: The PDF is ready. The link works for 5 minutes, for this file only, and downloads it.
+          headers:
+            Location:
               schema:
                 type: string
-                format: binary
+                format: uri
+        '202':
+          description: The PDF is being made. Ask again after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+        '409':
+          description: The invoice is a draft or void, so it has no PDF
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1351,6 +1368,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1711,13 +1730,19 @@ paths:
       security:
       - payLink: []
       responses:
-        '200':
-          description: PDF
-          content:
-            application/pdf:
+        '302':
+          description: The PDF is ready. The link works for 5 minutes, for this file only, and downloads it.
+          headers:
+            Location:
               schema:
                 type: string
-                format: binary
+                format: uri
+        '202':
+          description: The PDF is being made. Ask again after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2821,7 +2846,7 @@ components:
         logoUrl:
           type: string
           format: uri
-          description: Served by Duebird, not user-supplied
+          description: Served by Duebird, not user-supplied. Works for 5 minutes
         createdAt:
           type: string
           format: date-time
@@ -3197,6 +3222,19 @@ components:
           minimum: 0
           maximum: 100000000000
           description: Amount in minor units (cents). Never a float.
+        taxRate:
+          type: string
+          description: Percent, from the tax provider. Missing until the invoice is sent, and `tax` is 0 until then.
+        taxJurisdiction:
+          type: string
+          maxLength: 100
+          description: Text from the tax provider. Escape it like any other text.
+        sendError:
+          type: string
+          enum:
+          - tax_unavailable
+          - email_refused
+          description: Why the last send didn't go out. The invoice is still a draft and can be sent again.
         dueDate:
           type: string
           format: date

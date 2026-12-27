@@ -76,6 +76,10 @@ export function loadConfig(env = process.env) {
     redisUrl: withPassword(required("REDIS_URL"), required("REDIS_PASSWORD")),
     jobsRedisUrl: withPassword(required("JOBS_REDIS_URL"), required("JOBS_REDIS_PASSWORD")),
     payments: payments(env, required, appUrl),
+    files: {
+      url: new URL(required("FILES_URL")).origin, publicUrl: new URL(required("FILES_PUBLIC_URL")).origin, bucket: required("FILES_BUCKET"),
+      accessKey: "duebird-api", secretKey: required("FILES_PASSWORD"),
+    },
     // Addresses or subnets of the edge proxy, comma-separated. Only these may
     // name the client in X-Forwarded-For; when empty, the header is ignored.
     trustedProxies: trustedProxies(env.TRUSTED_PROXIES),
@@ -98,5 +102,16 @@ export function loadMigrationConfig(env = process.env) {
   const required = reader(env);
   return {
     databaseUrl: withPassword(required("MIGRATION_DATABASE_URL"), required("MIGRATION_DATABASE_PASSWORD")),
+  };
+}
+
+// The file store's setup runs in its own process too. Neither the API nor the
+// worker ever sees the administrator's password.
+export function loadFilesSetupConfig(env = process.env) {
+  const required = reader(env);
+  return {
+    url: new URL(required("FILES_URL")).origin, bucket: required("FILES_BUCKET"),
+    adminUser: required("FILES_ADMIN_USER"), adminPassword: required("FILES_ADMIN_PASSWORD"),
+    passwords: { "duebird-api": required("FILES_API_PASSWORD"), "duebird-worker": required("FILES_WORKER_PASSWORD") },
   };
 }
