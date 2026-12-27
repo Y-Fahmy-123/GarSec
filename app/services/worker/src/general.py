@@ -1,11 +1,12 @@
 """worker-general: everything that needs no payment key."""
-from . import config, rendering, sending
+from . import config, reminders, rendering, sending, webhooks
 from .db.database import Database
 from .files import FileStore
 from .http.safe_client import SafeClient
 from .jobs import create_app, job
 from .mail import Mailer
 from .rendering import Renderer
+from .sms import SmsProvider
 from .tax import TaxProvider
 
 config.refuse_provider_key()
@@ -16,6 +17,9 @@ pay_url = config.required("PAY_URL").rstrip("/")
 tax_settings = config.vendor("TAX_PROVIDER")
 tax_provider = TaxProvider(tax_settings["url"], tax_settings["key"], SafeClient(
     [tax_settings["url"]], internal=tax_settings["is_mock"], total_seconds=3))
+sms_settings = config.vendor("SMS_PROVIDER")
+sms_provider = SmsProvider(sms_settings["url"], sms_settings["key"], SafeClient([sms_settings["url"]], internal=sms_settings["is_mock"]))
+webhook_signing_key = config.webhook_signing_key()
 files = FileStore(**config.files())
 renderer = Renderer(config.required("RENDERER_URL"))
 
@@ -41,3 +45,34 @@ def render_pdf(pdf_id):
 def sweep_pdfs():
     for pdf_id in database.take_due_pdfs(100):
         app.send_task("general.render_pdf", kwargs={"pdf_id": pdf_id})
+
+
+@job(app, "general.send_reminder", "message_id")
+def send_reminder(message_id):
+    reminders.send_reminder(database, mailer, sms_provider, pay_url, message_id)
+
+
+@job(app, "general.sweep_reminders")
+def sweep_reminders():
+    for message_id in database.take_due_reminder_messages(100):
+        app.send_task("general.send_reminder", kwargs={"message_id": message_id})
+
+
+@job(app, "general.plan_reminders")
+def plan_reminders():
+    """Finds the invoices that their organization's schedule wants a reminder for today."""
+    for message_id in reminders.plan_reminders(database):
+        app.send_task("general.send_reminder", kwargs={"message_id": message_id})
+
+
+@job(app, "general.deliver_webhook", "delivery_id")
+def deliver_webhook(delivery_id):
+    webhooks.deliver_webhook(database, webhook_signing_key, delivery_id)
+
+
+@job(app, "general.sweep_webhooks")
+def sweep_webhooks():
+    """Every delivery starts here: new ones, those whose next attempt is due, and those
+    whose job was lost."""
+    for delivery_id in database.take_due_webhook_deliveries(100):
+        app.send_task("general.deliver_webhook", kwargs={"delivery_id": delivery_id})

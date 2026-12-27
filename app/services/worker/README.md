@@ -4,7 +4,7 @@ Duebird's background jobs ([ADR-004](../../../docs/adr/ADR-004-job-queue.md)): P
 
 | Process | Jobs | Database role | Secrets |
 |---|---|---|---|
-| `worker-general` (`src/general.py`) | `general.send_invoice`, `general.render_pdf`, and a sweep for each | `duebird_worker` | Its own Redis, database and file store passwords, and the tax provider's key |
+| `worker-general` (`src/general.py`) | `general.send_invoice`, `general.render_pdf`, `general.send_reminder`, `general.deliver_webhook`, a sweep for each, and `general.plan_reminders` | `duebird_worker` | Its own Redis, database and file store passwords, the tax and SMS providers' keys, and the key that webhook signing secrets are made from |
 | `worker-money` (`src/money.py`) | `money.refund` and its sweep, `money.reconcile`, `money.purge_events` | `duebird_recon` | The same, and **the payment provider's key** |
 | `scheduler` (`src/beat.py`) | None. Adds the recurring ones to the queues | None | Its Redis password |
 
@@ -16,11 +16,11 @@ The other two refuse to start if they are given the provider's key.
 2. **It acts on the row.** Lock it, check that its state allows the work, and take every value from the database (SC-X.14).
 3. **Running it twice is harmless** (SC-X.13). Record the step before doing what can't be undone.
 4. **It logs IDs and outcomes only.** An error leaves the job as its type, never its text.
-5. Outbound HTTP goes through `src/http/safe_client.py`, SQL lives in `src/db/`, email goes through `src/mail.py`, and files through `src/files.py`. HTML comes from the templates in `src/documents/`, where every value is escaped.
+5. Outbound HTTP goes through `src/http/safe_client.py` (`public_client` there for an address that a customer chose), SQL lives in `src/db/`, email goes through `src/mail.py`, text messages through `src/sms.py`, and files through `src/files.py`. HTML comes from the templates in `src/documents/`, where every value is escaped.
 
 ## Test
 
-`make test SERVICE=worker` from `app/`. It needs Docker only: the tests bring a real PostgreSQL, Redis, file store and renderer, with the deployed roles, migrations and access rules, and start real Celery processes.
+`make test SERVICE=worker` from `app/`. It needs Docker only: the tests bring a real PostgreSQL, Redis, file store, renderer and mock SMS provider, with the deployed roles, migrations and access rules, and start real Celery processes.
 
 ## Fonts
 

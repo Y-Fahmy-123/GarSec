@@ -16,6 +16,7 @@ import redis
 from .conftest import answer_json
 
 GOLDEN = json.loads((Path(__file__).parent / "published-job.json").read_text())
+SIGNING_KEY = "k" * 32
 MARK = Path("/tmp/pickle-ran")
 
 
@@ -43,7 +44,8 @@ def environment(name, smtp_port=1, **extra):
             "DATABASE_NAME": "duebird", **({"DATABASE_PASSWORD": "test"} if user else {}), "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(smtp_port),
             "SMTP_FROM": "no-reply@duebird.test", "PAY_URL": "https://pay.duebird.test",
             **({"FILES_URL": "http://files:9000", "FILES_BUCKET": "duebird", "FILES_PASSWORD": "worker-password", "RENDERER_URL": "http://renderer:9000",
-                "TAX_PROVIDER_URL": "https://tax.test", "TAX_PROVIDER_KEY": "tax-key"} if name == "general" else {}), **extra}
+                "TAX_PROVIDER_URL": "https://tax.test", "TAX_PROVIDER_KEY": "tax-key",
+                "SMS_PROVIDER_URL": "https://sms.test", "SMS_PROVIDER_KEY": "sms-key", "WEBHOOK_SIGNING_KEY": SIGNING_KEY} if name == "general" else {}), **extra}
 
 
 class Process:
@@ -100,8 +102,8 @@ def test_the_general_worker_runs_the_apis_job_and_refuses_everything_else(world,
     queue.lpush("general", json.dumps(message(args=[refused])))
     queue.lpush("general", json.dumps(message(task="money.reconcile")))
     worker.wait_for('"error": "InvalidJob"', times=5)
+    worker.wait_for("unregistered task")  # the last one in the queue
     assert "Refusing to deserialize" in worker.log or "ContentDisallowed" in worker.log
-    assert "unregistered task" in worker.log
     assert not MARK.exists() and smtp.messages == [] and world.send_row(refused)["status"] == "queued"
 
     # Control: the same worker, the same kind of message, and it works. Twice does no harm.

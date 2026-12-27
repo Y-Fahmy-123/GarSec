@@ -110,6 +110,13 @@ class SafeClient:
 
     def request(self, method, target, headers=None, body=None):
         """The status and the bytes of the answer."""
+        return self._send(method, target, headers, body, read=True)
+
+    def status_of(self, method, target, headers=None, body=None):
+        """The status alone. What else the answer holds is never read."""
+        return self._send(method, target, headers, body, read=False)[0]
+
+    def _send(self, method, target, headers, body, read):
         self._check(target)
         deadline = time.monotonic() + self._total_seconds
         answer = b""
@@ -118,13 +125,13 @@ class SafeClient:
                 ssl_context=ssl.create_default_context(), network_backend=_Backend(self._internal, self._lookup, deadline),
             ) as pool, pool.stream(method, target, headers=headers or {}, content=body) as response:
                 status = response.status
-                for chunk in response.iter_stream():
+                for chunk in response.iter_stream() if read else ():
                     answer += chunk
                     if len(answer) > self._max_bytes:
                         raise OutboundError("response_too_large")
         except (httpcore.TimeoutException, TimeoutError):
             raise OutboundError("timeout") from None
-        except (httpcore.NetworkError, httpcore.ProtocolError, OSError):
+        except (httpcore.NetworkError, httpcore.ProtocolError, OSError, UnicodeError):  # the last for a name that DNS can't hold
             raise OutboundError("request_failed") from None
         if 300 <= status < 400:
             raise OutboundError("redirect_refused")
@@ -141,3 +148,14 @@ class SafeClient:
 
     def get_json(self, target, headers=None):
         return self.request_json("GET", target, headers)
+
+
+def public_client(target, lookup=resolve, total_seconds=TOTAL_SECONDS):
+    """For an address that a customer chose: that one origin, under the full public rules.
+    There is no way to ask for an exception here. Make a new one for each request."""
+    try:
+        url = urlsplit(target)
+        _ = url.port  # raises if it isn't a number
+        return SafeClient([f"{url.scheme}://{url.netloc}"], lookup=lookup, total_seconds=total_seconds)
+    except ValueError:
+        raise OutboundError("invalid_url") from None
