@@ -12,6 +12,12 @@ spec:
     metadata:
       labels: { app: duebird-web }
     spec:
+      # The API pod faces user input, so it is the likeliest to be compromised.
+      # NetworkPolicy cannot block egress to the API server (it runs on the node's
+      # host network), so the reliable control is to deny the pod a token at all.
+      # The default ServiceAccount has no RBAC, but an unused token is still a
+      # credential an attacker could replay; keep it off the pod entirely.
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -21,6 +27,87 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.port }}
+          env:
+            - name: DUEBIRD_ENV
+              value: {{ include "duebird.env" . | quote }}
+            - name: DUEBIRD_VERSION
+              value: {{ .Values.image.digest | quote }}
+            - name: PORT
+              value: {{ .Values.service.port | quote }}
+            - name: DATABASE_URL
+              value: {{ printf "postgres://duebird_api@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
+            - name: DATABASE_PASSWORD
+              valueFrom: { secretKeyRef: { name: duebird-app, key: db-password } }
+            - name: REDIS_URL
+              value: {{ printf "redis://duebird_api@%s:%v" .Values.redis.host .Values.redis.port | quote }}
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: duebird-app, key: redis-password } }
+            # The payment event handler's own role.
+            - name: PAYMENTS_DATABASE_URL
+              value: {{ printf "postgres://duebird_payments@%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name | quote }}
+            {{- include "duebird.secretEnv" (list "PAYMENTS_DATABASE_PASSWORD" "db-payments-password") | nindent 12 }}
+            - name: JOBS_REDIS_URL
+              value: {{ printf "redis://duebird_api@%s:%v" .Values.redisJobs.host .Values.redisJobs.port | quote }}
+            {{- include "duebird.secretEnv" (list "JOBS_REDIS_PASSWORD" "jobs-api-password") | nindent 12 }}
+            - name: PAYMENT_PROVIDER_URL
+              value: {{ .Values.payments.providerUrl | quote }}
+            - name: PAYMENT_PROVIDER_IS_MOCK
+              value: {{ .Values.payments.isMock | quote }}
+            - name: PAYMENT_CHECKOUT_URL
+              value: {{ required "payments.checkoutUrl is required" .Values.payments.checkoutUrl | quote }}
+            # Opens and expires checkouts only. The full key is worker-money's (SC-X.18).
+            {{- include "duebird.secretEnv" (list "PAYMENT_CHECKOUT_KEY" "payment-checkout-key") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "PAYMENT_WEBHOOK_SECRETS" "payment-webhook-secrets") | nindent 12 }}
+            - name: FILES_URL
+              value: {{ .Values.files.url | quote }}
+            - name: FILES_BUCKET
+              value: {{ .Values.files.bucket | quote }}
+            - name: FILES_PUBLIC_URL
+              value: {{ required "files.publicUrl is required" .Values.files.publicUrl | quote }}
+            {{- include "duebird.secretEnv" (list "FILES_PASSWORD" "files-api-password") | nindent 12 }}
+            # Signs the public API's tokens, which name this address as their issuer.
+            - name: API_URL
+              value: {{ required "apiUrl is required" .Values.apiUrl | quote }}
+            {{- include "duebird.secretEnv" (list "API_TOKEN_SIGNING_KEY" "signing-key") | nindent 12 }}
+            # Endpoints' signing secrets are made from it, here and in worker-general.
+            {{- include "duebird.secretEnv" (list "WEBHOOK_SIGNING_KEY" "webhook-signing-key") | nindent 12 }}
+            - name: PAY_URL
+              value: {{ required "payUrl is required" .Values.payUrl | quote }}
+            - name: TRUSTED_PROXIES
+              value: {{ .Values.trustedProxies | quote }}
+            - name: KEYCLOAK_URL
+              value: {{ .Values.keycloak.url | quote }}
+            {{- with .Values.keycloak.issuer }}
+            - name: KEYCLOAK_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            - name: KEYCLOAK_REALM
+              value: {{ .Values.keycloak.realm | quote }}
+            - name: KEYCLOAK_SSO_REALM
+              value: {{ .Values.keycloak.ssoRealm | quote }}
+            - name: KEYCLOAK_STAFF_REALM
+              value: {{ .Values.keycloak.staffRealm | quote }}
+            - name: STAFF_EMAIL_DOMAIN
+              value: {{ .Values.staffEmailDomain | quote }}
+            # The clients that sign people in with a browser.
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_WEB_CLIENT_SECRET" "keycloak-web-client-secret") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_STAFF_CLIENT_SECRET" "keycloak-staff-client-secret") | nindent 12 }}
+            - name: KEYCLOAK_AUDIENCE
+              value: {{ .Values.keycloak.audience | quote }}
+            - name: KEYCLOAK_ADMIN_CLIENT_ID
+              value: {{ .Values.keycloak.adminClientId | quote }}
+            - name: KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: duebird-app, key: keycloak-admin-client-secret } }
+            - name: APP_URL
+              value: {{ required "appUrl is required" .Values.appUrl | quote }}
+            - name: SMTP_HOST
+              value: {{ .Values.mail.host | quote }}
+            - name: SMTP_PORT
+              value: {{ .Values.mail.port | quote }}
+            - name: SMTP_FROM
+              value: {{ .Values.mail.from | quote }}
+          readinessProbe:
+            httpGet: { path: /healthz, port: {{ .Values.service.port }} }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

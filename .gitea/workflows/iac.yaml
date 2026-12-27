@@ -1,0 +1,59 @@
+# Infrastructure-as-code scanning (WARN-ONLY): Trivy checks the Helm charts in
+# deploy/ and the manifests in infra/ for insecure settings. Does not block yet.
+name: iac
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  trivy-config:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: trivy config (warn-only)
+        env:
+          IMAGE: aquasec/trivy@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7  # 0.58.1
+          # The chart refuses to render without a digest (T-CICD-13). Nothing is
+          # pulled or deployed, so a placeholder will do.
+          DIGEST: sha256:0000000000000000000000000000000000000000000000000000000000000000
+        run: |
+          log=$(mktemp)
+          scan() {  # scan <name> <folder> [trivy options]
+            name=$1 folder=$2; shift 2
+            echo "== $name"
+            # Copied in, not mounted: the runner's Docker daemon is a sidecar.
+            # The checks are the ones inside the pinned image, so no network.
+            cid=$(docker create --network none "$IMAGE" \
+              config --skip-check-update --exit-code 10 "$@" "/$folder")
+            docker cp "$folder" "$cid:/$folder"
+            status=0
+            docker start -a "$cid" > "$log" 2>&1 || status=$?
+            docker rm -f "$cid" >/dev/null
+            cat "$log"
+            # Trivy exits 0 when a chart fails to render, so also check that it
+            # read something and logged no error.
+            if grep -q ERROR "$log" || ! grep -q 'Detected config files.*num=[1-9]' "$log"; then
+              echo "::warning::IaC scan of $name is INCOMPLETE: see the log"
+            elif [ "$status" -eq 10 ]; then
+              echo "::warning::Trivy found insecure settings in $name (warn-only for now)"
+            elif [ "$status" -ne 0 ]; then
+              echo "::warning::IaC scan of $name is INCOMPLETE: Trivy exited $status"
+            fi
+          }
+          for env in staging prod; do
+            scan "charts ($env)" deploy \
+              --helm-values "/deploy/duebird/values-$env.yaml" \
+              --helm-values "/deploy/duebird-data/values-$env.yaml" \
+              --helm-set image.repository=example.invalid/duebird \
+              --helm-set "keycloak.image=example.invalid/keycloak@$DIGEST" \
+              --helm-set "paymentProvider.image=example.invalid/payment-provider@$DIGEST" \
+              --helm-set "taxProvider.image=example.invalid/tax-provider@$DIGEST" \
+              --helm-set "smsProvider.image=example.invalid/sms-provider@$DIGEST" \
+              --helm-set renderer.image.repository=example.invalid/renderer \
+              --helm-set "renderer.image.digest=$DIGEST" \
+              --helm-set web.image.repository=example.invalid/web \
+              --helm-set "web.image.digest=$DIGEST" \
+              --helm-set worker.image.repository=example.invalid/worker \
+              --helm-set "worker.image.digest=$DIGEST" \
+              --helm-set "image.digest=$DIGEST"
+          done
+          scan infra infra

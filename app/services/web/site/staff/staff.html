@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Duebird staff</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/staff.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Duebird staff</h1>
+    <p id="message" role="status" hidden></p>
+    <p class="bar"><a id="sign-in" class="button">Sign in with a passkey</a> <button id="end" type="button">End the current view</button> <button id="sign-out" type="button">Sign out</button></p>
+    <form id="search" class="bar">
+      <label for="q">Organization's name or ID</label> <input id="q" minlength="2" maxlength="100" required> <button>Search</button>
+    </form>
+    <ul id="found"></ul>
+    <form id="view" hidden>
+      <h2 id="name"></h2>
+      <p class="note">You'll see what this person sees and can change nothing, for 30 minutes. Every page you open is recorded.</p>
+      <label for="user">See it as</label> <select id="user" required></select>
+      <label for="reason">Reason. <strong>The customer can read this.</strong></label>
+      <textarea id="reason" minlength="10" maxlength="500" rows="3" required></textarea>
+      <p><button>Start</button></p>
+    </form>
+    <h2>Background jobs</h2>
+    <p><button id="jobs" type="button">Show what is waiting or failed</button></p>
+    <table>
+      <thead><tr><th>Job</th><th>Status</th><th>Attempts</th><th>Error</th><th>Asked for</th><th>ID</th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </main>
+</body>
+</html>

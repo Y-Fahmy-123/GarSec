@@ -1,0 +1,39 @@
+# Paved road: every value in a template is escaped, whoever wrote it (ADR-006,
+# SC-PDF-1.1). These are the ways to turn that off.
+rules:
+  - id: template-escaping-off-python
+    languages: [python]
+    severity: ERROR
+    message: >-
+      This turns off escaping for a value or a template. Whatever it holds could become
+      HTML in an invoice. Put the markup in the template and the text in a variable
+      (ADR-006).
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      paved-road: autoescaped templates (SC-PDF-1.1)
+    paths:
+      exclude: ["**/test/**", "**/tests/**", "test_*.py"]
+    pattern-either:
+      - pattern: import markupsafe
+      - pattern: from markupsafe import $X
+      - pattern: jinja2.Markup(...)
+      - pattern: jinja2.Environment(..., autoescape=False, ...)
+      - pattern: jinja2.Template(...)
+      - patterns:
+          - pattern: jinja2.Environment(...)
+          - pattern-not: jinja2.Environment(..., autoescape=$X, ...)
+
+  - id: template-escaping-off-jinja
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      `safe` and `autoescape false` print a value as HTML. Take it out: every value in a
+      template is text (ADR-006).
+    metadata:
+      category: security
+      cwe: "CWE-79: Improper Neutralization of Input During Web Page Generation"
+      paved-road: autoescaped templates (SC-PDF-1.1)
+    paths:
+      include: ["*.html", "*.j2", "*.jinja"]
+    pattern-regex: \|\s*safe\b|\{%-?\s*autoescape\s+false

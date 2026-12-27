@@ -24,11 +24,12 @@ sendInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/send,allow,allow,404,allo
 voidInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/void,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
 bulkInvoices,POST,/v1/orgs/{orgId}/invoices/bulk,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,n/a,not_found for each: invoiceIds
 getInvoicePdf,GET,/v1/orgs/{orgId}/invoices/{invoiceId}/pdf,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
+listAttachments,GET,/v1/orgs/{orgId}/invoices/{invoiceId}/attachments,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
 uploadAttachment,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/attachments,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
 getAttachment,GET,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: attachmentId,n/a
 deleteAttachment,DELETE,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: attachmentId,n/a
 listPayments,GET,/v1/orgs/{orgId}/payments,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
-createRefund,POST,/v1/orgs/{orgId}/payments/{paymentId}/refunds,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: paymentId,n/a
+createRefund,POST,/v1/orgs/{orgId}/payments/{paymentId}/refunds,allow,allow,404,401 mfa_required,404,404,401,allow,404,404,404,401,401,404: paymentId,n/a
 createCreditNote,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/credit-notes,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
 listCreditNotes,GET,/v1/orgs/{orgId}/credit-notes,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,n/a,n/a
 listWebhookEndpoints,GET,/v1/orgs/{orgId}/webhook-endpoints,allow,404,404,allow,404,404,401,401,401,401,allow,401,401,n/a,n/a

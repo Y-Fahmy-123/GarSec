@@ -1,3 +1,9 @@
+> **These workflows now live in [`.gitea/workflows/`](../../.gitea/workflows/)** so the
+> Gitea forge actually runs them (Gitea only loads workflows from that folder).
+> Each runs the scanner by **copying the checkout into the tool container**, not
+> bind-mounting it — the build runner's Docker is an isolated sidecar daemon, so a
+> `-v $PWD` mount would see nothing. `secret-scan` blocks; the rest warn only.
+
 # Day-one controls
 
 Scanning that's on from the first commit, so the habit forms before there's much code. Reusable workflows the Duebird repos include. SHA-pinned actions, read-only token, no secrets.
@@ -6,7 +12,7 @@ Scanning that's on from the first commit, so the habit forms before there's much
 |---|---|---|
 | `secret-scan.yaml` | **Blocking** | gitleaks fails the build if a secret is committed. Config and allowlist in [`../../.gitleaks.toml`](../../.gitleaks.toml) |
 | `sast.yaml` | Warn-only | Semgrep comments; it doesn't block yet |
-| `deps.yaml` | Warn-only | Trivy reports vulnerable dependencies; it doesn't block yet |
+| `deps.yaml` | Warn-only | Trivy reports vulnerable dependencies, and fixable High and Critical flaws in each image that CI publishes; it doesn't block yet |
 | `paved-road.yaml` | Warn-only | Our own Semgrep rules for `app/CLAUDE.md`. Rules in [`../../security/semgrep/`](../../security/semgrep/README.md) |
 | `iac.yaml` | Warn-only | Trivy checks the Helm chart in `deploy/` and the manifests in `infra/` |
 

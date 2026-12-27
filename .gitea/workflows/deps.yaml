@@ -1,0 +1,82 @@
+# Day-one control (WARN-ONLY): dependency scanning with Trivy. Reports known
+# vulnerable dependencies; does not block yet.
+# Copy-in, not bind-mount: the build runner's Docker is a sidecar daemon.
+# Network IS allowed: Trivy downloads its vulnerability database. If egress
+# blocks it, the scan degrades to an "incomplete" warning.
+name: deps
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  # What an image brings besides our lock files: system libraries, Chromium,
+  # Keycloak's own Java libraries. One for each image that CI publishes.
+  trivy-images:
+    runs-on: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: api, folder: app/services/api }
+          - { name: worker, folder: app/services/worker }
+          - { name: renderer, folder: app/services/renderer }
+          - { name: web, folder: app/services/web }
+          - { name: keycloak, folder: app/services/keycloak }
+          - { name: payment-provider, folder: app/thirdparty/payment-provider }
+          - { name: tax-provider, folder: app/thirdparty/tax-provider }
+          - { name: sms-provider, folder: app/thirdparty/sms-provider }
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: trivy image (warn-only)
+        env:
+          IMAGE: aquasec/trivy@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7  # 0.58.1
+          NAME: ${{ matrix.name }}
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          docker build --pull --no-cache -t "$NAME:scan" "$FOLDER"
+          tar=$(mktemp) log=$(mktemp)
+          docker save "$NAME:scan" -o "$tar" && chmod a+r "$tar"
+          # Keycloak's Java libraries need a second database of over 1 GB, which
+          # doesn't fit in Trivy's usual 5 minutes on a slow connection.
+          cid=$(docker create "$IMAGE" image --input /image.tar --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 10 --timeout 30m)
+          docker cp "$tar" "$cid:/image.tar"
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          docker rm -f "$cid" >/dev/null
+          rm -f "$tar"
+          cat "$log"
+          if [ "$status" -eq 10 ]; then
+            echo "::warning::Trivy found fixable High or Critical flaws in the $NAME image (warn-only for now)"
+          elif [ "$status" -ne 0 ]; then
+            echo "::warning::$NAME image scan is INCOMPLETE: Trivy exited $status"
+          elif ! grep -q "Detected OS" "$log"; then
+            # Trivy exits 0 when it doesn't recognise the system in the image.
+            echo "::warning::$NAME image scan is INCOMPLETE: no system packages were scanned"
+          fi
+  trivy-fs:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: trivy fs (warn-only)
+        env:
+          IMAGE: aquasec/trivy@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7  # 0.58.1
+        run: |
+          log=$(mktemp)
+          cid=$(docker create "$IMAGE" \
+            fs --scanners vuln --exit-code 10 /app)
+          docker cp app "$cid:/app"
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          cat "$log"
+          if grep -q "Need to update DB\|failed to download" "$log"; then
+            echo "::warning::dependency scan is INCOMPLETE: Trivy could not fetch its DB"
+          elif [ "$status" -eq 10 ]; then
+            echo "::warning::Trivy found vulnerable dependencies (warn-only for now)"
+          elif [ "$status" -ne 0 ]; then
+            echo "::warning::dependency scan is INCOMPLETE: Trivy exited $status"
+          fi
+          # Every service's lock file must have been read. Trivy says nothing about one it skipped.
+          docker rm -f "$cid" >/dev/null
+          for kind in npm pip; do
+            grep -q "\[$kind\] Detecting vulnerabilities" "$log" || echo "::warning::dependency scan is INCOMPLETE: no $kind packages were scanned"
+          done

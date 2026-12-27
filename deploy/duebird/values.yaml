@@ -11,8 +11,113 @@ image:
   digest: ""             # e.g. sha256:abc123...
   pullPolicy: IfNotPresent
 
+# worker-general, worker-money and the scheduler: one image, by digest.
+worker:
+  image:
+    repository: ""       # e.g. git.duebird.local/duebird/worker
+    digest: ""
+  resources:
+    requests: { cpu: 20m, memory: 96Mi }
+    limits:   { cpu: 500m, memory: 256Mi }
+
+# HTML in, PDF out, by digest (ADR-006). Needs its seccomp profile on the node:
+# infra/setup.sh puts it there.
+renderer:
+  image:
+    repository: ""       # e.g. git.duebird.local/duebird/renderer
+    digest: ""
+  resources:
+    requests: { cpu: 50m, memory: 200Mi }
+    limits:   { cpu: "1", memory: 700Mi }
+
+# The edge: the way in from outside, and the pages (app/services/web), by digest.
+web:
+  image:
+    repository: ""       # e.g. git.duebird.local/duebird/web
+    digest: ""
+  # Where payers go to pay: checkoutUrl below. Only the mock provider needs it.
+  checkoutUpstream: payment-provider:8080
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits:   { cpu: 500m, memory: 128Mi }
+
 service:
   port: 8080
+
+# Services in the same namespace, from the duebird-data chart. Passwords come
+# from the `duebird-app` secret (infra/secrets/make-secrets.sh), never from a
+# values file.
+database:
+  host: postgres
+  port: 5432
+  name: duebird
+
+# The sessions and rate-limit instance (ADR-004), not the jobs one.
+redis:
+  host: redis-sessions
+  port: 6379
+
+# The jobs instance.
+redisJobs:
+  host: redis-jobs
+  port: 6379
+
+payments:
+  providerUrl: http://payment-provider:8080
+  # Lets the two clients of the provider use a private address without TLS. With a
+  # real provider this is false, and anything but public HTTPS is refused.
+  isMock: true
+  checkoutUrl: ""        # the provider's page as payers see it, set per environment
+
+taxProvider:
+  url: http://tax-provider:8080
+  isMock: true           # as payments.isMock
+
+smsProvider:
+  url: http://sms-provider:8080
+  isMock: true           # as payments.isMock
+
+files:
+  url: http://files:9000
+  publicUrl: ""          # the files gateway as browsers see it, set per environment
+  bucket: duebird        # files-gateway.Caddyfile in the duebird-data chart names it too
+
+# Addresses or subnets of the edge proxy, comma-separated. Rate limits count
+# client IPs, except for signed-in people, who are counted themselves. While this is empty, the API counts the address that connects to
+# it, so everyone behind a proxy would share one limit. List the proxy only:
+# whatever is listed here can claim to be any client. The API refuses to start
+# if a range is larger than /8. Set per environment.
+trustedProxies: ""
+
+keycloak:
+  url: http://keycloak:8080
+  issuer: ""             # the public realm URL, set per environment
+  realm: duebird
+  ssoRealm: duebird-sso  # people who sign in through their organization's provider
+  staffRealm: duebird-staff
+  audience: duebird-api
+  adminClientId: duebird-provisioner
+
+# The web app's address, for links in email. Set per environment; the same as
+# keycloak.appUrl in the duebird-data chart.
+appUrl: ""
+
+# This API's own address, where Keycloak sends people back to, and the issuer of the
+# tokens it signs. Set per environment; the same
+# as keycloak.apiUrl in the duebird-data chart.
+apiUrl: ""
+
+# Every staff account has an address in this domain. The API refuses staff without one, and
+# lets nobody with one be impersonated.
+staffEmailDomain: duebird.test
+
+# Where payers open an invoice, for links in email. Set per environment.
+payUrl: ""
+
+mail:
+  host: mailpit
+  port: 1025
+  from: no-reply@duebird.test
 
 resources:
   requests: { cpu: 50m, memory: 64Mi }

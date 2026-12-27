@@ -1,0 +1,397 @@
+# The API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local development and
+# `make e2e`. Data is thrown away with the containers.
+#
+#   cp .env.example .env    # then fill it in once
+#   docker compose up -d --build --wait
+name: duebird-app
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: duebird
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_MIGRATOR_PASSWORD: ${DB_MIGRATOR_PASSWORD:?set DB_MIGRATOR_PASSWORD in .env}
+      DB_WORKER_PASSWORD: ${DB_WORKER_PASSWORD:?set DB_WORKER_PASSWORD in .env}
+      DB_RECON_PASSWORD: ${DB_RECON_PASSWORD:?set DB_RECON_PASSWORD in .env}
+      DB_PAYMENTS_PASSWORD: ${DB_PAYMENTS_PASSWORD:?set DB_PAYMENTS_PASSWORD in .env}
+    volumes:
+      - ../deploy/duebird-data/files/10-duebird-roles.sql:/docker-entrypoint-initdb.d/10-duebird-roles.sql:ro
+      - ../deploy/duebird-data/files/11-duebird-service-roles.sql:/docker-entrypoint-initdb.d/11-duebird-service-roles.sql:ro
+      - ../deploy/duebird-data/files/12-duebird-reader-role.sql:/docker-entrypoint-initdb.d/12-duebird-reader-role.sql:ro
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      # Over TCP: the setup phase listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-d", "duebird"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    # The API's user can touch counters and sessions only; the default user is off (ADR-004).
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --save "" --user default off
+        --user duebird_api on ">$$REDIS_PASSWORD" "~rl:*" "~session:*" "~signin:*" -@all +eval +incr +pexpire +pttl +get +set +getdel +del +client\|setinfo +ping
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"]
+      interval: 2s
+      retries: 30
+
+  # Jobs, apart from sessions and rate limits, so neither can fill up or read the
+  # other (ADR-004).
+  redis-jobs:
+    image: redis:7-alpine
+    command: [sh, /redis-jobs.sh]
+    environment:
+      REDIS_API_PASSWORD: ${JOBS_API_PASSWORD:?set JOBS_API_PASSWORD in .env}
+      REDIS_GENERAL_PASSWORD: ${JOBS_GENERAL_PASSWORD:?set JOBS_GENERAL_PASSWORD in .env}
+      REDIS_MONEY_PASSWORD: ${JOBS_MONEY_PASSWORD:?set JOBS_MONEY_PASSWORD in .env}
+      REDIS_BEAT_PASSWORD: ${JOBS_BEAT_PASSWORD:?set JOBS_BEAT_PASSWORD in .env}
+    volumes:
+      - ../deploy/duebird-data/files/redis-jobs.sh:/redis-jobs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_API_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"]
+      interval: 2s
+      retries: 30
+
+  # Stands in for the payment provider (ADR-001). Whoever opens a checkout can "pay" it.
+  payment-provider:
+    build: thirdparty/payment-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      CHECKOUT_KEY: ${PAYMENT_CHECKOUT_KEY:?set PAYMENT_CHECKOUT_KEY in .env}
+      SECRET_KEY: ${PAYMENT_PROVIDER_KEY:?set PAYMENT_PROVIDER_KEY in .env}
+      WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET in .env}
+      WEBHOOK_URL: http://api:8080/v1/webhooks/payments
+      PUBLIC_URL: http://localhost:${PAYMENT_PROVIDER_PORT:-8082}
+    ports: ["127.0.0.1:${PAYMENT_PROVIDER_PORT:-8082}:8080"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Stands in for the tax provider. TAX_MODE makes it a bad one: see its README.
+  tax-provider:
+    build: thirdparty/tax-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      API_KEY: ${TAX_PROVIDER_KEY:?set TAX_PROVIDER_KEY in .env}
+      MODE: ${TAX_MODE:-honest}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Stands in for the SMS provider. It holds phone numbers and pay links, so its network
+  # has nobody on it but worker-general, and no way out. SMS_MODE: see its README.
+  sms-provider:
+    build: thirdparty/sms-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      API_KEY: ${SMS_PROVIDER_KEY:?set SMS_PROVIDER_KEY in .env}
+      MODE: ${SMS_MODE:-honest}
+    networks: [sms]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Logos, PDFs, receipts, reports and exports (ADR-011). Not published: its management functions share the port.
+  files:
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: files-admin
+      RUSTFS_SECRET_KEY: ${FILES_ADMIN_PASSWORD:?set FILES_ADMIN_PASSWORD in .env}
+      RUSTFS_SSE_S3_MASTER_KEY: ${FILES_MASTER_KEY:?set FILES_MASTER_KEY in .env}
+    tmpfs: ["/data:mode=1777", "/logs:mode=1777", "/tmp:mode=1777"]
+    healthcheck:
+      # Not /health: that says "ok" before the store can hold anything.
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health/ready"]
+      interval: 2s
+      retries: 30
+
+  # The bucket, encryption, clean-up, and an account each for the API and the worker.
+  files-setup:
+    build: services/api
+    command: ["node", "src/files/setup.js"]
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      FILES_URL: http://files:9000
+      FILES_BUCKET: duebird
+      FILES_ADMIN_USER: files-admin
+      FILES_ADMIN_PASSWORD: ${FILES_ADMIN_PASSWORD}
+      FILES_API_PASSWORD: ${FILES_API_PASSWORD:?set FILES_API_PASSWORD in .env}
+      FILES_WORKER_PASSWORD: ${FILES_WORKER_PASSWORD:?set FILES_WORKER_PASSWORD in .env}
+    depends_on:
+      files: { condition: service_healthy }
+
+  # The files. host: signed downloads only.
+  files-gateway:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0  # 2.11.9-alpine
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]   # the binary asks for it, though the port is above 1024
+    user: "1000:1000"
+    environment:
+      FILES_UPSTREAM: files:9000
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    volumes:
+      - ../deploy/duebird-data/files/files-gateway.Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["127.0.0.1:${FILES_PORT:-8083}:8080"]
+    depends_on:
+      files: { condition: service_healthy }
+
+  # HTML in, PDF out (ADR-006). No secrets, no database, and a network with nobody on
+  # it but worker-general and no way out.
+  renderer:
+    build: services/renderer
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "seccomp:services/renderer/seccomp/renderer.json"]
+    mem_limit: 700m
+    pids_limit: 200
+    networks: [render]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"]
+      interval: 2s
+      retries: 30
+
+  # One image, three processes, each with its own settings (SC-X.18).
+  worker-general:
+    build: services/worker
+    command: ["celery", "-A", "src.general", "worker", "-Q", "general", "-c", "2", "-l", "INFO", "--without-gossip", "--without-mingle", "--without-heartbeat"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: duebird
+      DATABASE_PASSWORD: ${DB_WORKER_PASSWORD}
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_GENERAL_PASSWORD}
+      PAY_URL: http://pay.localhost:5173
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@duebird.test
+      TAX_PROVIDER_URL: http://tax-provider:8080
+      TAX_PROVIDER_IS_MOCK: "true"
+      TAX_PROVIDER_KEY: ${TAX_PROVIDER_KEY}
+      SMS_PROVIDER_URL: http://sms-provider:8080
+      SMS_PROVIDER_IS_MOCK: "true"
+      SMS_PROVIDER_KEY: ${SMS_PROVIDER_KEY}
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY:?set WEBHOOK_SIGNING_KEY in .env}
+      FILES_URL: http://files:9000
+      FILES_BUCKET: duebird
+      FILES_PASSWORD: ${FILES_WORKER_PASSWORD}
+      RENDERER_URL: http://renderer:9000
+    networks: [default, render, sms]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      files-setup: { condition: service_completed_successfully }
+      redis-jobs: { condition: service_healthy }
+      renderer: { condition: service_healthy }
+
+  worker-money:
+    build: services/worker
+    command: ["celery", "-A", "src.money", "worker", "-Q", "money", "-c", "1", "-l", "INFO", "--without-gossip", "--without-mingle", "--without-heartbeat"]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: duebird
+      DATABASE_PASSWORD: ${DB_RECON_PASSWORD}
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_MONEY_PASSWORD}
+      PAYMENT_PROVIDER_URL: http://payment-provider:8080
+      PAYMENT_PROVIDER_IS_MOCK: "true"
+      PAYMENT_PROVIDER_KEY: ${PAYMENT_PROVIDER_KEY}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis-jobs: { condition: service_healthy }
+
+  scheduler:
+    build: services/worker
+    command: ["celery", "-A", "src.beat", "beat", "-l", "INFO", "-s", "/tmp/schedule", "--pidfile="]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    environment:
+      JOBS_REDIS_HOST: redis-jobs
+      JOBS_REDIS_PASSWORD: ${JOBS_BEAT_PASSWORD}
+    depends_on:
+      redis-jobs: { condition: service_healthy }
+
+  # Catches all mail; read it at http://localhost:${MAILPIT_PORT:-8025}
+  mailpit:
+    image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721  # v1.35.1
+    ports: ["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]
+
+  # Stands in for GitHub in `make e2e`, and only starts with it.
+  fake-github:
+    profiles: [test]
+    image: node:22-slim
+    command: ["node", "/fake-github.mjs"]
+    read_only: true
+    cap_drop: [ALL]
+    user: "1000:1000"
+    volumes:
+      - ./services/api/test/support/fake-github.mjs:/fake-github.mjs:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Keycloak with Duebird's own sign-in steps.
+  keycloak:
+    build: services/keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_HEALTH_ENABLED: "true"
+      # Fixes the issuer and the links in email to the address a browser uses.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8081}
+      DUEBIRD_APP_URL: http://localhost:5173
+      DUEBIRD_API_URL: http://localhost:${API_PORT:-8080}
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?set KEYCLOAK_WEB_CLIENT_SECRET in .env}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:?set KEYCLOAK_STAFF_CLIENT_SECRET in .env}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@duebird.test
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET in .env}
+    volumes:
+      - ../deploy/duebird-data/files/duebird-realm.json:/opt/keycloak/data/import/duebird-realm.json:ro
+      - ../deploy/duebird-data/files/duebird-sso-realm.json:/opt/keycloak/data/import/duebird-sso-realm.json:ro
+      - ../deploy/duebird-data/files/duebird-staff-realm.json:/opt/keycloak/data/import/duebird-staff-realm.json:ro
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"]
+    depends_on:
+      mailpit: { condition: service_started }
+    healthcheck:
+      # The image has no curl.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 3s
+      retries: 60
+
+  migrate:
+    build: services/api
+    command: ["node", "src/db/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://duebird_migrator@postgres:5432/duebird
+      MIGRATION_DATABASE_PASSWORD: ${DB_MIGRATOR_PASSWORD}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: services/api
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      DATABASE_URL: postgres://duebird_api@postgres:5432/duebird
+      DATABASE_PASSWORD: ${DB_PASSWORD}
+      REDIS_URL: redis://duebird_api@redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # The payment event handler's own role.
+      PAYMENTS_DATABASE_URL: postgres://duebird_payments@postgres:5432/duebird
+      PAYMENTS_DATABASE_PASSWORD: ${DB_PAYMENTS_PASSWORD}
+      JOBS_REDIS_URL: redis://duebird_api@redis-jobs:6379
+      JOBS_REDIS_PASSWORD: ${JOBS_API_PASSWORD}
+      PAYMENT_PROVIDER_URL: http://payment-provider:8080
+      PAYMENT_PROVIDER_IS_MOCK: "true"
+      PAYMENT_CHECKOUT_URL: http://localhost:${PAYMENT_PROVIDER_PORT:-8082}
+      # Opens and expires checkouts only. The full key is worker-money's.
+      PAYMENT_CHECKOUT_KEY: ${PAYMENT_CHECKOUT_KEY}
+      PAYMENT_WEBHOOK_SECRETS: ${PAYMENT_WEBHOOK_SECRET}
+      FILES_URL: http://files:9000
+      FILES_PUBLIC_URL: http://localhost:${FILES_PORT:-8083}
+      FILES_BUCKET: duebird
+      FILES_PASSWORD: ${FILES_API_PASSWORD}
+      # Signs the public API's tokens, which name this address as their issuer.
+      API_URL: http://localhost:${API_PORT:-8080}
+      API_TOKEN_SIGNING_KEY: ${API_TOKEN_SIGNING_KEY:?set API_TOKEN_SIGNING_KEY in .env}
+      # Endpoints' signing secrets are made from it, here and in worker-general.
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY}
+      # Local only: lets the end-to-end test play the edge proxy from the host.
+      TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/duebird
+      KEYCLOAK_REALM: duebird
+      KEYCLOAK_SSO_REALM: duebird-sso
+      KEYCLOAK_STAFF_REALM: duebird-staff
+      KEYCLOAK_AUDIENCE: duebird-api
+      # The clients that sign people in with a browser.
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET}
+      # Every staff account has an address here, and nobody with one can be impersonated.
+      STAFF_EMAIL_DOMAIN: duebird.test
+      KEYCLOAK_ADMIN_CLIENT_ID: duebird-provisioner
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      APP_URL: http://localhost:5173
+      PAY_URL: http://pay.localhost:5173
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM: no-reply@duebird.test
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      files-setup: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      redis-jobs: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+  # The pages, and the edge as the cluster has it. In development the API, Keycloak and the
+  # files gateway have ports of their own too. 5174 is the staff network's door: it's
+  # on this machine only, like every port here.
+  web:
+    build: services/web
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    environment:
+      APP_ADDRESS: http://localhost:8080
+      PAY_ADDRESS: http://pay.localhost:8080
+      API_ADDRESS: http://api.localhost:8080
+      AUTH_ADDRESS: http://auth.localhost:8080
+      FILES_ADDRESS: http://files.localhost:8080
+      CHECKOUT_ADDRESS: http://checkout.localhost:8080
+      STAFF_APP_ADDRESS: http://localhost:9090
+      STAFF_API_ADDRESS: http://api.localhost:9090
+      STAFF_AUTH_ADDRESS: http://auth.localhost:9090
+      API_URL: http://localhost:${API_PORT:-8080}
+      API_UPSTREAM: api:8080
+      KEYCLOAK_UPSTREAM: keycloak:8080
+      FILES_UPSTREAM: files-gateway:8080
+      CHECKOUT_UPSTREAM: payment-provider:8080
+    ports: ["127.0.0.1:5173:8080", "127.0.0.1:5174:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "--header", "Host: localhost", "http://127.0.0.1:8080/"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      api: { condition: service_healthy }
+
+networks:
+  default: {}
+  render: { internal: true }
+  sms: { internal: true }

@@ -1,0 +1,3 @@
+test.duebird.keycloak.MagicLinkAuthenticatorFactory
+test.duebird.keycloak.MfaConditionFactory
+test.duebird.keycloak.VerifiedEmailAuthenticatorFactory

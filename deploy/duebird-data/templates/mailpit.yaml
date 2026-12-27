@@ -1,0 +1,52 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+# Catches all mail, so nothing leaves the machine. It runs in the namespace
+# because the network policies stop pods reaching the platform's Mailpit.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: {{ $ns }}
+  labels: { app: mailpit }
+spec:
+  selector: { app: mailpit }
+  ports:
+    - { name: smtp, port: 1025 }
+    - { name: web, port: 8025 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: {{ $ns }}
+  labels: { app: mailpit }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mailpit }
+  template:
+    metadata:
+      labels: { app: mailpit }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mailpit
+          image: {{ include "duebird-data.image" .Values.mailpit.image }}
+          env:
+            - { name: MP_DISABLE_VERSION_CHECK, value: "true" }
+          ports:
+            - { name: smtp, containerPort: 1025 }
+            - { name: web, containerPort: 8025 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: web }
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.mailpit.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }

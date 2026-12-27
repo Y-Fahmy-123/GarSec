@@ -1,0 +1,69 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-jobs
+  namespace: {{ $ns }}
+  labels: { app: redis-jobs }
+data:
+{{ (.Files.Glob "files/redis-jobs.sh").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-jobs
+  namespace: {{ $ns }}
+  labels: { app: redis-jobs }
+spec:
+  selector: { app: redis-jobs }
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-jobs
+  namespace: {{ $ns }}
+  labels: { app: redis-jobs }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: redis-jobs }
+  template:
+    metadata:
+      labels: { app: redis-jobs }
+      # Restarts it when its access rules change.
+      annotations: { duebird/rules: {{ .Files.Get "files/redis-jobs.sh" | sha256sum }} }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999       # redis in the alpine image
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: {{ include "duebird-data.image" .Values.redis.image }}
+          command: [sh, /config/redis-jobs.sh]
+          env:
+            - { name: REDIS_MAX_MEMORY, value: {{ .Values.redisJobs.maxMemory }} }
+            {{- include "duebird-data.secretEnv" (list "REDIS_API_PASSWORD" "jobs-api-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "REDIS_GENERAL_PASSWORD" "jobs-general-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "REDIS_MONEY_PASSWORD" "jobs-money-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "REDIS_BEAT_PASSWORD" "jobs-beat-password") | nindent 12 }}
+          ports:
+            - { name: redis, containerPort: 6379 }
+          readinessProbe:
+            exec: { command: [sh, -c, "REDISCLI_AUTH=$REDIS_API_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.redisJobs.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /config, readOnly: true }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: config, configMap: { name: redis-jobs } }

@@ -54,3 +54,38 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 
 - Remote control off; long waits moved to the database; error details not stored (spike 2).
 - Jobs carry no authority, and money work is separated (threat model: T-WRK-03, T-WRK-08, T-WRK-09).
+
+**When it was built (sprint 3, 2026-12-26)**
+
+- No result backend yet: nothing reads results, so none are stored. Add it with the job dashboard, with the rule above.
+- A failed send isn't retried by Celery. `invoice_sends.next_attempt_at` holds the time, and a sweep every minute picks up what's due, what was lost and what was cut off.
+- Email can't be made exactly-once. A send is marked before the message leaves, so a crash can lose an email but never repeat one. The send is then marked uncertain, and a person can send it again.
+- The scheduler is a third process with its own Redis user, which can only add jobs. It asks for reconciliation every hour, and the job does it once a day, so an outage at the wrong hour doesn't cost a day.
+- Each worker keeps its unacknowledged jobs under its own Redis keys. Celery's default is one shared set, where either worker could have changed the other's.
+- The API may add to the `general` queue only.
+
+**Refunds (sprint 5, 2026-12-27)**
+
+- **The API doesn't queue refunds.** It still may not add to the `money` queue. Every 15 seconds the scheduler asks `worker-money` for a sweep, which finds new rows and those without an answer. So a refund waits up to 15 seconds, and a stolen API password for Redis can't start one.
+- **The idempotency key is the refund's ID, not the payment's.** Two partial refunds of one payment would share the payment's ID, and the provider would treat the second as a repeat and never pay it.
+- **Refunds have no maximum number of attempts.** Without an answer nobody knows whether the money moved, so giving up would be a guess, and would free the amount to be refunded again. The refund stays pending. Attempts go from 2 minutes to an hour apart, each first asks what became of the earlier ones, and from the third on they raise an alert.
+- **A refund only fails when the provider says so:** the status `failed`, or a 422. A person then gets an alert.
+- **Refund events from the provider are still held for a person.** `worker-money` asks for the outcome itself. A real provider would send an event for each refund, so handling them comes before connecting one.
+
+**Webhooks and reminders (sprint 6, 2026-12-27)**
+
+- **Triggers record webhook events,** in the transaction that changes the invoice, refund or credit note. Three database roles make such changes, and none of them needs a right on the webhook tables. The code that moves money didn't change.
+- **Every 15 seconds a sweep hands out what is due.** No service queues deliveries. An organization never has more than 10 in the queue, so its slow endpoints can't hold up everyone else (T-WRK-09). An attempt gets 5 seconds instead of the client's usual 10, for the same reason.
+- **8 attempts, over about two days:** after 1, 4, 16, 64, 256 and 1,024 minutes, then a day. Each has the same event ID and body, and a new timestamp and signature.
+- **An SMS that got no clear answer isn't sent again right away.** Ten minutes later the worker asks the provider whether it arrived, and sends it again only if it didn't. The old pay link keeps working, because it may be on someone's phone.
+- **A reminder from the schedule is made once for each step,** by a unique index. A step counts for 3 days, so an outage is made up for, and turning the schedule on doesn't write to everyone who was ever late.
+
+**Reports and exports (sprint 7, 2026-12-27)**
+
+- **A report runs when it's saved, and once a night** between 01:00 and 05:00 UTC. The database adds the nightly runs, so two schedulers still make one.
+- **The worker checks a saved definition again before it uses it.** It may be months old, or changed by something other than the API (T-WRK-20).
+- **Queries run as `duebird_reader`,** a role that only reads. The worker's own role couldn't read customers' email addresses and phone numbers before, and still can't.
+- A file has at most 20 MB, because the worker holds it in memory. One that would be larger fails, with an alert. For an export, a shorter period helps.
+**Job dashboard (sprint 8, 2026-12-27)**
+
+- **It reads the database, not Celery.** See ADR-008. So there's still no result backend, and events and remote control stay off.

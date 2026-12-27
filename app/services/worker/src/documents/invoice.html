@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+{# The renderer aborts every request anyway. This says so in the page itself too. #}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">
+<title>Invoice {{ invoice.number }}</title>
+<style>
+{% for font in fonts %}
+@font-face { font-family: {{ font.family }}; font-weight: {{ font.weight }}; src: url({{ font.source }}) format("woff2"); }
+{% endfor %}
+body { font: 10.5pt/1.5 NotoSans, NotoNaskhArabic; color: #1b1f24; margin: 0; overflow-wrap: anywhere; }
+header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12mm; margin-bottom: 10mm; }
+.logo { max-width: 60mm; max-height: 25mm; }
+h1 { font-size: 18pt; margin: 0; }
+.seller { font-weight: 700; }
+.muted { color: #57606a; }
+table { width: 100%; border-collapse: collapse; margin: 8mm 0; }
+th { text-align: start; border-bottom: 0.4mm solid #1b1f24; }
+th, td { padding: 1.5mm 2mm; vertical-align: top; }
+td { border-bottom: 0.2mm solid #d0d7de; }
+tr { break-inside: avoid; }
+.number { text-align: end; white-space: nowrap; }
+.totals { width: auto; margin-inline-start: auto; }
+.totals tr:last-child td { font-weight: 700; border-bottom: 0; }
+.notes { white-space: pre-wrap; }
+[dir="auto"] { text-align: left; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+    <div class="seller" dir="auto">{{ seller_name }}</div>
+  </div>
+  <div class="number">
+    <h1>Invoice</h1>
+    <div>{{ invoice.number }}</div>
+    <div class="muted">Issued {{ invoice.issued_at.date().isoformat() }}</div>
+    <div class="muted">Due {{ invoice.due_date.isoformat() }}</div>
+  </div>
+</header>
+<section>
+  <div class="muted">Bill to</div>
+  <div dir="auto">{{ invoice.customer_name }}</div>
+  {% if invoice.customer_tax_id %}<div class="muted">Tax ID <span dir="auto">{{ invoice.customer_tax_id }}</span></div>{% endif %}
+</section>
+<table>
+  <thead><tr><th>Description</th><th class="number">Quantity</th><th class="number">Price</th><th class="number">Amount</th></tr></thead>
+  <tbody>
+  {% for line in lines %}
+  <tr><td dir="auto">{{ line.description }}</td><td class="number">{{ line.quantity }}</td><td class="number">{{ line.unit_amount | money }}</td><td class="number">{{ (line.quantity * line.unit_amount) | money }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<table class="totals">
+  <tr><td>Subtotal</td><td class="number">{{ invoice.subtotal | money }}</td></tr>
+  {% if invoice.tax_rate is not none %}<tr><td>Tax {{ invoice.tax_rate | percent }}, <span dir="auto">{{ invoice.tax_jurisdiction }}</span></td><td class="number">{{ invoice.tax | money }}</td></tr>{% endif %}
+  <tr><td>Total</td><td class="number">{{ invoice.currency }} {{ invoice.total | money }}</td></tr>
+</table>
+{% if invoice.notes %}<section><div class="muted">Notes</div><div class="notes" dir="auto">{{ invoice.notes }}</div></section>{% endif %}
+</body>
+</html>

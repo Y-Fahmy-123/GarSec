@@ -1,0 +1,44 @@
+# Prepares the file store before the API and the worker need it: the bucket,
+# encryption, and their two accounts. Safe to repeat on every deploy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: duebird-files-setup
+  namespace: duebird-{{ include "duebird.env" . }}
+  labels: { app: duebird-files-setup, env: {{ include "duebird.env" . }} }
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 150
+  template:
+    metadata:
+      labels: { app: duebird-files-setup }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        # Only this container, and the store itself, get the administrator's password.
+        - name: setup
+          image: {{ include "duebird.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "src/files/setup.js"]
+          env:
+            - name: FILES_URL
+              value: {{ .Values.files.url | quote }}
+            - name: FILES_BUCKET
+              value: {{ .Values.files.bucket | quote }}
+            - name: FILES_ADMIN_USER
+              value: files-admin
+            {{- include "duebird.secretEnv" (list "FILES_ADMIN_PASSWORD" "files-admin-password") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "FILES_API_PASSWORD" "files-api-password") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "FILES_WORKER_PASSWORD" "files-worker-password") | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources: {{ toYaml .Values.resources | nindent 12 }}

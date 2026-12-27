@@ -1,0 +1,105 @@
+# Defaults. Per-environment values are in values-staging.yaml / values-prod.yaml.
+# Passwords come from the `duebird-app` secret (infra/secrets/make-secrets.sh),
+# never from a values file.
+environment: ""          # staging | prod, set per environment
+
+# Every image is pinned by digest, like the API's (T-CICD-13). The template
+# refuses anything else.
+postgres:
+  image: postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93  # 16.16-alpine
+  storage: 2Gi
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { cpu: 500m, memory: 384Mi }
+
+keycloak:
+  # Built from app/services/keycloak and set by the pipeline, by digest like the
+  # API's: name@sha256:...
+  image: ""
+  # The public address of Keycloak. Tokens name it as their issuer, so
+  # keycloak.issuer in the duebird chart must be this plus /realms/duebird.
+  publicUrl: ""
+  # The web app's address: the only place the duebird-spa client may redirect to.
+  appUrl: ""
+  # The API's address: the only place that the clients of the API may send people back to.
+  apiUrl: ""
+  # Turn on once the client ID and secret are in the duebird-app secret. Read
+  # when the realm is first imported; later, change it in Keycloak.
+  googleLogin: false
+  githubLogin: false
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits:   { cpu: "1", memory: 1Gi }
+
+# Rate-limit counters (ADR-004). They're kept in memory only, so a restart
+# resets them. Jobs have their own instance, below.
+redis:
+  image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe  # 7.4.12-alpine
+  # Below the memory limit. When it's full, Redis refuses new counters and the
+  # API answers 503, instead of counts being thrown away.
+  maxMemory: 40mb
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { cpu: 100m, memory: 64Mi }
+
+# Jobs (ADR-004). In memory only: every job names a row in PostgreSQL, so what is
+# lost in a restart is found again by the worker's sweep or the next schedule.
+redisJobs:
+  maxMemory: 40mb
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { cpu: 100m, memory: 64Mi }
+
+# The mock payment provider (ADR-001), like Mailpit a stand-in that exists because
+# no real money or mail leaves this machine. WHOEVER OPENS ITS PAGE CAN "PAY" AN
+# INVOICE. Turn it off, and set payments.isMock to false in the duebird chart, before
+# anyone relies on a payment.
+paymentProvider:
+  enabled: true
+  # Built from app/thirdparty/payment-provider and set by the pipeline: name@sha256:...
+  image: ""
+  # Its address in a payer's browser; payments.checkoutUrl in the duebird chart.
+  publicUrl: ""
+  storage: 64Mi
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { cpu: 100m, memory: 96Mi }
+
+# The mock tax provider: one flat rate for everyone. For a real one, turn it off and
+# set taxProvider.url and taxProvider.isMock in the duebird chart.
+taxProvider:
+  enabled: true
+  image: ""              # built from app/thirdparty/tax-provider, set by the pipeline: name@sha256:...
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { cpu: 100m, memory: 96Mi }
+
+# The mock SMS provider: no phone gets a message. For a real one, turn it off and set
+# smsProvider.url and smsProvider.isMock in the duebird chart.
+smsProvider:
+  enabled: true
+  image: ""              # built from app/thirdparty/sms-provider, set by the pipeline: name@sha256:...
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { cpu: 100m, memory: 96Mi }
+
+# Logos, invoice PDFs and receipts (ADR-011).
+files:
+  image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
+  storage: 2Gi
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits:   { cpu: 500m, memory: 512Mi }
+
+# The files. host: signed downloads only. Caddy sends files.<domain> here.
+filesGateway:
+  image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0  # 2.11.9-alpine
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { cpu: 200m, memory: 64Mi }
+
+mailpit:
+  image: axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721  # v1.35.1
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits:   { cpu: 100m, memory: 64Mi }

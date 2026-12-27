@@ -1,0 +1,7 @@
+environment: prod
+keycloak:
+  publicUrl: https://auth.duebird.test
+  appUrl: https://app.duebird.test
+  apiUrl: https://api.duebird.test
+paymentProvider:
+  publicUrl: https://checkout.duebird.test

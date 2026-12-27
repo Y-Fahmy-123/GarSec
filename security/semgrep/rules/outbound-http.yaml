@@ -15,6 +15,8 @@ rules:
       exclude:
         - "**/src/http/safe-client.*"
         - "**/src/http/safe_client.*"
+        # Runs in a browser, which is outside. Its security policy says whom it may ask.
+        - "**/services/web/site/**"
         - "**/test/**"
         - "**/tests/**"
         - "*.test.*"
@@ -78,6 +80,8 @@ rules:
       - pattern: from requests import $X
       - pattern: import httpx
       - pattern: from httpx import $X
+      - pattern: import httpcore
+      - pattern: from httpcore import $X
       - pattern: import aiohttp
       - pattern: from aiohttp import $X
       - pattern: import urllib3

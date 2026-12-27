@@ -1,0 +1,61 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-sessions
+  namespace: {{ $ns }}
+  labels: { app: redis-sessions }
+spec:
+  selector: { app: redis-sessions }
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-sessions
+  namespace: {{ $ns }}
+  labels: { app: redis-sessions }
+spec:
+  replicas: 1
+  # One at a time: two instances would each keep their own counts.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: redis-sessions }
+  template:
+    metadata:
+      labels: { app: redis-sessions }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999       # redis in the alpine image
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: redis
+          image: {{ include "duebird-data.image" .Values.redis.image }}
+          # The same access rules as app/compose.yaml: the API's user can touch
+          # counters and sessions only, and the default user is off (ADR-004).
+          command:
+            - sh
+            - -c
+            - >-
+              exec redis-server --save "" --maxmemory {{ .Values.redis.maxMemory }} --maxmemory-policy noeviction
+              --user default off
+              --user duebird_api on ">$REDIS_PASSWORD" "~rl:*" "~session:*" "~signin:*" -@all +eval +incr +pexpire +pttl +get +set +getdel +del "+client|setinfo" +ping
+          env:
+            {{- include "duebird-data.secretEnv" (list "REDIS_PASSWORD" "redis-password") | nindent 12 }}
+          ports:
+            - { name: redis, containerPort: 6379 }
+          readinessProbe:
+            exec: { command: [sh, -c, "REDISCLI_AUTH=$REDIS_PASSWORD redis-cli --user duebird_api ping | grep -q PONG"] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.redis.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: data, emptyDir: {} }

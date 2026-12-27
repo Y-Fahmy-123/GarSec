@@ -62,7 +62,6 @@ flowchart TB
     worker[Workers: general and money<br/>Python, Celery]
     renderer[Renderer<br/>Chromium, no outbound network]
     beat[Scheduler<br/>Celery beat]
-    flower[Job dashboard<br/>Flower, staff network only]
   end
 
   subgraph data [Data]
@@ -80,7 +79,6 @@ flowchart TB
   caddy --> paypage
   caddy --> api
   caddy --> kc
-  caddy -- "staff network,<br/>staff sign-in" --> flower
   caddy -- "files host,<br/>signed GET only" --> files
   api --> opa
   api --> pg
@@ -90,7 +88,6 @@ flowchart TB
   api --> kc
   beat --> rjobs
   rjobs --> worker
-  flower --> rjobs
   worker -- "HTML in, PDF out" --> renderer
   worker --> pg
   worker --> files
@@ -100,7 +97,7 @@ flowchart TB
 
 | Container | Responsibility | Talks to | ADR |
 |---|---|---|---|
-| **Caddy** | TLS termination, routing by host (`app.`, `pay.`, `api.`, `auth.`, `files.duebird.test`), security headers | All public-facing containers | — |
+| **Caddy** | TLS termination, routing by host (`app.`, `pay.`, `api.`, `auth.`, `files.duebird.test`), security headers. Two doors: one for everyone, one for the staff network. Also serves the pages (`app/services/web`) | All public-facing containers | ADR-008 |
 | **Web app** | Browser UI for members; calls the API with the session cookie | API | — |
 | **Payer pages** | Invoice view and checkout start for payers; no session | API (`/v1/pay/*`) | ADR-001 |
 | **API** | REST API (`/v1`, `/internal/admin`), request validation against `api/openapi.yaml`, authorization through OPA, enqueues jobs | OPA, PostgreSQL, both Redis instances, RustFS, Keycloak, payment provider | ADR-003, ADR-005, ADR-008 |
@@ -109,10 +106,10 @@ flowchart TB
 | **Money worker** | Refunds and daily reconciliation; the only worker with the payment provider's key | PostgreSQL, Redis (jobs), payment provider | ADR-004, ADR-009 |
 | **Renderer** | Turns one HTML document into a PDF; holds no secrets | — | ADR-006 |
 | **Scheduler** | Triggers recurring jobs (reminders, nightly reports, reconciliation) | Redis (jobs) | ADR-004 |
-| **Job dashboard** | Flower UI for queued, running, and failed jobs; staff only | Redis (jobs) | ADR-008 |
 | **PostgreSQL** | System of record; tenant isolation by row-level security | — | ADR-002 |
 | **Redis (sessions)** | Sessions and rate-limit counters; API only | — | ADR-004, ADR-005 |
 | **Redis (jobs)** | Celery broker and results | — | ADR-004 |
+| **Files gateway** | The `files.` host: forwards signed downloads to the file store and nothing else | RustFS | ADR-007, ADR-011 |
 | **RustFS** | File store: receipts, logos, PDFs, report outputs, exports | — | ADR-007, ADR-011 |
 | **Keycloak** | Password sign-in, MFA, brokering of tenant identity providers. Three realms: customers, tenant SSO, staff. Has its own database and role on the PostgreSQL server | Tenant identity providers | ADR-005 |
 
@@ -129,26 +126,34 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `user_identities` | `user_id`, `realm`, `subject`, `provider`, `org_id` | How a person signs in. `org_id` is set for identities from a tenant's provider, and limits the session to that organization |
 | `memberships` | `org_id`, `user_id`, `role`, `mfa_deadline` | A user can belong to many organizations |
 | `invites` | `org_id`, `email`, `role`, `token_hash`, `expires_at`, `accepted_at` | |
-| `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `expires_at`, `revoked_at` | |
+| `api_keys` | `org_id`, `prefix`, `key_hash`, `scopes[]`, `created_by`, `last_used_at`, `expires_at`, `revoked_at` | The API can't read `key_hash`: a function compares it |
 | `customers` | `org_id`, `name`, `email`, `phone`, `address`, `tax_id`, `credit_balance` | Personal data of payers |
 | `invoices` | `org_id`, `customer_id`, `number`, `status`, `subtotal`, `tax`, `total`, `amount_paid`, `amount_credited`, `due_date`, `created_by` | |
-| `pay_tokens` | `org_id`, `invoice_id`, `token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
+| `invoice_sends` | `org_id`, `invoice_id`, `requested_by`, `recipient`, `status`, `next_attempt_at` | An authorized send. The job names this row, and the worker acts on it |
+| `pay_links` | `org_id`, `invoice_id`, `send_id` or `reminder_message_id`, `token_hash`, `report_token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
 | `line_items` | `org_id`, `invoice_id`, `description`, `quantity`, `unit_amount` | |
-| `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `amount_refunded`, `currency`, `status` | |
-| `refunds` | `org_id`, `payment_id`, `amount`, `status`, `idempotency_key`, `requested_by` | |
-| `credit_notes` | `org_id`, `invoice_id`, `amount`, `reason`, `idempotency_key`, `created_by` | |
-| `provider_events` | `event_id` (unique), `type`, `raw_body`, `received_at`, `processed_at` | Runs each payment event once; the signed body is kept as evidence |
-| `attachments` | `org_id`, `invoice_id`, `storage_key`, `display_name`, `content_type`, `size` | |
-| `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_encrypted` | |
-| `webhook_deliveries` | `org_id`, `endpoint_id`, `event`, `attempt`, `status`, `next_attempt_at` | |
-| `reports` | `org_id`, `name`, `definition` (jsonb) | |
-| `report_runs` | `org_id`, `report_id`, `storage_key`, `finished_at` | |
-| `exports` | `org_id`, `dataset`, `status`, `storage_key`, `requested_by` | |
-| `sms_usage` | `org_id`, `day`, `count` | Daily SMS limit |
-| `referrals` | `referrer_org_id`, `referred_org_id`, `credited_at`, `credit_amount` | |
+| `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `currency`, `status` | What was given back is the sum of its `refunds` |
+| `refunds` | `org_id`, `payment_id`, `public_id`, `amount`, `status`, `reason`, `requested_by`, `via_api_token`, `provider_refund_id`, `next_attempt_at` | An authorized refund. The job names this row, and `public_id` is the provider's idempotency key |
+| `credit_notes` | `org_id`, `invoice_id`, `amount`, `customer_credit`, `reason`, `created_by` | `customer_credit` is the part that went to the customer's balance |
+| `idempotency_keys` | `org_id`, `key` (unique per organization), `fingerprint`, `answer` | The first answer to a request that moves money. Never deleted: a forgotten key could move it again |
+| `invoice_pdfs` | `org_id`, `invoice_id`, `public_id`, `status`, `next_attempt_at` | A request for a PDF, then the PDF. `public_id` is its name in the file store |
+| `abuse_reports` | `org_id`, `pay_link_id`, `reason` | From the link in every invoice email |
+| `checkout_sessions` | `org_id`, `invoice_id`, `provider_session_id`, `amount`, `currency`, `status` | At most one open per invoice; events must match it |
+| `provider_events` | `event_id` (unique), `type`, `raw_body`, `signature`, `held_reason`, `received_at` | Runs each payment event once; the signed body is kept as evidence for 13 months |
+| `reconciliation_runs`, `reconciliation_findings` | `run_date` (unique), `finished_at`; `kind`, `provider_payment_id` | One finished comparison a day, and its differences |
+| `attachments` | `org_id`, `invoice_id`, `file_id`, `file_name`, `content_type`, `size`, `deleted_at` | `file_id` is random, and its name in the file store. `file_name` is for display |
+| `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_salt`, `status`, `consecutive_failures` | The signing secret is made from the salt and a key outside the database, so it isn't stored at all |
+| `webhook_deliveries` | `org_id`, `endpoint_id`, `public_id`, `event_type`, `data`, `attempts`, `status`, `last_error`, `next_attempt_at` | Added by triggers, with the change itself. `public_id` is the event's ID. No column can hold what an endpoint answered |
+| `reminder_settings` | `org_id`, `enabled`, `days_after_due[]`, `channels[]` | The schedule |
+| `reminders` | `org_id`, `invoice_id`, `requested_by` or `days_after_due` | Asked for by a person, or one step of the schedule, which happens once |
+| `reminder_messages` | `org_id`, `reminder_id`, `channel`, `recipient`, `status`, `next_attempt_at` | One message to one person. The daily SMS limit counts these rows |
+| `reports` | `org_id`, `name`, `definition` (jsonb), `updated_at` | Checked when it's saved, and again by the worker when it's used |
+| `report_runs` | `org_id`, `report_id`, `public_id`, `status`, `next_attempt_at`, `finished_at` | `public_id` is the file's name in the file store. Output counts only if it was asked for after the report last changed |
+| `exports` | `org_id`, `dataset`, `from_date`, `to_date`, `public_id`, `status`, `requested_by`, `api_key_id` | The same. The row outlives the file, as a record of who took what |
+| `referrals` | `org_id` (the referrer), `referred_org_id` (unique), `credited_at`, `credit_amount` | Added by a trigger, with the credit, when the referred organization sends its first invoice |
 | `sso_configs` | `org_id`, `issuer`, `client_id`, `client_secret_encrypted`, `enforced` | |
 | `sso_domains` | `org_id`, `domain`, `txt_token`, `status` | |
-| `audit_events` | `org_id`, `actor_user_id`, `on_behalf_of_user_id`, `reason`, `event`, `target`, `ip`, `at` | Insert-only for the application role |
+| `audit_events` | `org_id`, `staff_id`, `staff_name`, `on_behalf_of`, `reason`, `event`, `target`, `ip`, `request_id`, `at` | What staff did. The API can add and read, and nobody can change or delete. `org_id` is empty for a search |
 
 ### Database roles
 
@@ -156,8 +161,18 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 |---|---|---|---|
 | `duebird_migrator` | Migrations only | Owner | DDL |
 | `duebird_api` | API | Enforced; the API sets `app.current_org` at the start of each transaction | Read and write on tenant tables; insert-only on `audit_events` |
-| `duebird_worker` | Worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
-| `duebird_recon` | Reconciliation job | Bypassed | Read-only on `payments` and `refunds` |
+| `duebird_payments` | The API's payment event handler only, on its own connections | Enforced; `provider_events` has no single owner, so its policies name this role | The only role that adds payments or marks an invoice paid |
+| `duebird_worker` | General worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
+| `duebird_reader` | General worker, only while it reads the rows of a report or an export (`SET LOCAL ROLE`). It can't log in | Enforced | Read-only on the columns that a report or export can hold. The worker's own role can't read customers' contact details |
+| `duebird_recon` | Money worker | Enforced. A policy of its own lets it read every organization's `payments`, instead of `BYPASSRLS` | Read-only on `payments`, `refunds` and `provider_events`; counts a refund's attempts, and settles it through `settle_refund`; may delete events older than 13 months; writes its own runs and findings |
+
+A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).
+
+Money that goes back moves through three functions that run as the tables' owner: `request_refund` and `issue_credit_note` for the API, `settle_refund` for the money worker. Each locks the payment or invoice, checks the amount and writes everything in one step. No service may write `refunds`, `credit_notes`, `amount_credited` or `credit_balance` itself.
+
+Staff look across organizations through two functions only, a search and the list of jobs. Each records who looked in the same step.
+
+Two more kinds of rows that no service may add itself: webhook deliveries, which triggers on `invoices`, `refunds` and `credit_notes` record, and scheduled reminders, which `plan_reminder` does. The general worker can only carry them out.
 
 ## Main request path
 

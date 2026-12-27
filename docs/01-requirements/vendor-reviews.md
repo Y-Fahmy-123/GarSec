@@ -33,6 +33,7 @@ In the training environment each vendor is a mock service in `thirdparty/`, whic
 
 - **Data sent:** seller country and postal code, buyer country and postal code, product category, and amounts. No names, emails, or tax IDs.
 - **Trusted from replies:** nothing directly. The response is validated against a fixed schema: tax rate as a decimal between 0 and 50%, jurisdiction code from an allowlist, jurisdiction name as plain text up to 100 characters. Unknown fields are dropped.
+- **Not sent yet:** country and postal code. Duebird has no field for either, for a seller or a buyer, so it sends `null` and never guesses. A real provider can't work with that: collecting them comes before connecting one.
 - **Requirements created:**
     - Calls go through the safe HTTP client with a 3-second timeout and no redirects (SC-X.11).
     - Every response field placed in the invoice template is HTML-escaped (SC-PDF-1.1).
@@ -41,8 +42,9 @@ In the training environment each vendor is a mock service in `thirdparty/`, whic
 ## SMS provider
 
 - **Data sent:** the customer's phone number and the reminder text, which includes the amount due and the pay link.
-- **Trusted from replies:** delivery status only, used for display.
-- **Requirements created:** the per-organization daily SMS limit (see `sensitive-flows.md`); pay links in SMS expire when the invoice is paid or voided.
+- **Trusted from replies:** delivery status only: whether the provider took our own message, and later whether it ever got it. An answer that breaks the schema counts as no answer.
+- **Requirements created:** the per-organization daily SMS limit (see `sensitive-flows.md`); pay links in SMS expire when the invoice is paid or voided. Each message has a link of its own.
+- **Needed from a real provider:** it honours an idempotency key, and can say whether it got a message. Without that, a lost answer means sending twice or not at all.
 
 ## Email (SMTP relay)
 

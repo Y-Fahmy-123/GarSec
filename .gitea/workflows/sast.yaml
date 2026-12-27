@@ -1,0 +1,37 @@
+# Day-one control (WARN-ONLY): Semgrep's curated rules over the app. It comments,
+# it doesn't block, until the team has tuned out the noise. The custom paved-road
+# rules run separately and offline (paved-road.yaml); this is the generic pass.
+# Copy-in, not bind-mount: the build runner's Docker is a sidecar daemon.
+# Network IS allowed here: the p/default ruleset is fetched from the Semgrep
+# registry. If the build runner's egress blocks it, the scan degrades to an
+# "incomplete" warning rather than a pass or a failure.
+name: sast
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  semgrep:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: semgrep default rules (warn-only)
+        env:
+          IMAGE: semgrep/semgrep@sha256:7b625711ba9b6d1a543e308967b18c01b59932490a5536a06422666474bf6ee4  # 1.90.0
+        run: |
+          log=$(mktemp)
+          cid=$(docker create "$IMAGE" \
+            semgrep scan --verbose --config=p/default --config=p/javascript --config=p/python --metrics=off --disable-version-check --error /app)
+          docker cp app "$cid:/app"
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          docker rm -f "$cid" >/dev/null
+          cat "$log"
+          if [ "$status" -eq 1 ]; then
+            echo "::warning::Semgrep found issues (warn-only for now)"
+          elif [ "$status" -ne 0 ]; then
+            echo "::warning::SAST scan is INCOMPLETE: Semgrep exited $status (registry unreachable?)"
+          fi
+          # Both languages, or it isn't a scan of the app: the API is JavaScript, the worker Python.
+          for language in js python; do
+            grep -Eq "^ *$language +[1-9][0-9]* +[1-9][0-9]*" "$log" || echo "::warning::SAST scan is INCOMPLETE: no $language files were scanned"
+          done

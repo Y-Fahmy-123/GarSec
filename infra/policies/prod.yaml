@@ -16,7 +16,9 @@ metadata:
   name: allow-dns-egress
   namespace: duebird-prod
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: NotIn, values: [renderer, sms-provider] }
   policyTypes: [Egress]
   egress:
     - to:
@@ -32,7 +34,11 @@ metadata:
   name: allow-same-namespace
   namespace: duebird-prod
 spec:
-  podSelector: {}
+  # Policies add up, so the renderer and the mock SMS provider have to be left out here
+  # to have none of it.
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: NotIn, values: [renderer, sms-provider] }
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -40,3 +46,92 @@ spec:
   egress:
     - to:
         - podSelector: {}
+---
+# The renderer draws pages that hold other people's text (ADR-006, T-WRK-12). The
+# worker may hand it a document. It may start no connection at all, not even DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: renderer-only-answers-the-worker
+  namespace: duebird-prod
+spec:
+  podSelector:
+    matchLabels: { app: renderer }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: worker-general }
+      ports:
+        - { protocol: TCP, port: 9000 }
+---
+# The mock SMS provider holds phone numbers and pay links. The worker may hand it a
+# message, and it starts no connection at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sms-provider-only-answers-the-worker
+  namespace: duebird-prod
+spec:
+  podSelector:
+    matchLabels: { app: sms-provider }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: worker-general }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+# The only way in from outside: the edge's public door. Its other one, 9443, is for the staff
+# network, and nothing here opens it (ADR-008). On one machine, staff reach it with
+# `kubectl port-forward`. A real cluster names the VPN's addresses here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outside-reaches-the-public-door
+  namespace: duebird-prod
+spec:
+  podSelector:
+    matchLabels: { app: edge }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 0.0.0.0/0 }
+      ports:
+        - { protocol: TCP, port: 8443 }
+---
+# Keycloak talks to Google, GitHub and organizations' identity providers; the API
+# reads those providers' metadata. The API and worker-money call the payment
+# provider, once it's a real one; worker-general calls the tax and SMS
+# providers, likewise, and delivers webhooks to customers' own addresses. The scheduler and the renderer get no way out. HTTPS to public addresses only, so a provider's
+# address can't be used to reach anything internal (T-IDN-21). This also covers
+# Keycloak, which doesn't use the API's safe client.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-public-https-egress
+  namespace: duebird-prod
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: In, values: [keycloak, duebird-web, worker-general, worker-money] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - { protocol: TCP, port: 443 }

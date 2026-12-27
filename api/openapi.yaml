@@ -65,6 +65,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -81,15 +83,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '201':
@@ -106,6 +100,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -119,6 +115,7 @@ paths:
       - Organizations
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Current user
@@ -134,6 +131,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -150,6 +149,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Organization
@@ -165,6 +165,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -223,8 +225,14 @@ paths:
               type: string
               format: binary
               maxLength: 1048576
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Logo stored
@@ -236,6 +244,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: standard
@@ -251,6 +261,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Members
@@ -268,6 +279,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -290,22 +303,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - role
-              additionalProperties: false
-              properties:
-                role:
-                  $ref: '#/components/schemas/Role'
-                keepApiKeyIds:
-                  type: array
-                  maxItems: 50
-                  items:
-                    type: string
-                    format: uuid
-                  description: 'When demoting an owner: keys they created that stay active. All others are revoked.'
+              $ref: '#/components/schemas/MemberUpdate'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Updated
@@ -321,6 +322,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -337,6 +340,7 @@ paths:
       - $ref: '#/components/parameters/memberId'
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Removed
@@ -348,6 +352,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -369,6 +375,7 @@ paths:
               $ref: '#/components/schemas/InviteCreate'
       security:
       - session: []
+      - userToken: []
       responses:
         '201':
           description: Invite sent
@@ -384,6 +391,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -401,17 +410,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Joined
@@ -427,6 +429,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - authenticated
       x-rate-limit-class: public-auth
@@ -438,6 +442,7 @@ paths:
       operationId: listAuditEvents
       tags:
       - Organizations
+      description: So far, what Duebird's staff did in the organization. Members' own actions follow.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/cursor'
@@ -471,6 +476,8 @@ paths:
       operationId: requestMagicLink
       tags:
       - Sign-in
+      deprecated: true
+      description: Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1).
       requestBody:
         required: true
         content:
@@ -508,21 +515,14 @@ paths:
       operationId: previewMagicLink
       tags:
       - Sign-in
-      description: Doesn't use up the token and doesn't sign anyone in.
+      deprecated: true
+      description: 'Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1). Doesn''t use up the token and doesn''t sign anyone in.'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '200':
@@ -558,22 +558,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - reportToken
-              - reason
-              additionalProperties: false
-              properties:
-                reportToken:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
-                reason:
-                  type: string
-                  enum:
-                  - fake
-                  - unwanted
-                  - other
+              $ref: '#/components/schemas/AbuseReport'
       security: []
       responses:
         '202':
@@ -586,6 +571,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -597,21 +584,14 @@ paths:
       operationId: verifyMagicLink
       tags:
       - Sign-in
-      description: 'Token: at least 128 bits from a CSPRNG, single use, expires after 15 minutes, stored hashed.'
+      deprecated: true
+      description: 'Not served. Keycloak sends and checks sign-in links itself (ADR-005, changed in S1). Token: at least 128 bits from a CSPRNG, single use, expires after 15 minutes, stored hashed.'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - token
-              additionalProperties: false
-              properties:
-                token:
-                  type: string
-                  minLength: 43
-                  maxLength: 64
+              $ref: '#/components/schemas/LinkToken'
       security: []
       responses:
         '200':
@@ -624,6 +604,69 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.signed_in
+  /v1/auth/sign-in:
+    get:
+      summary: Sign in with a browser
+      operationId: startSignIn
+      tags:
+      - Sign-in
+      description: Opened as a page, not called by script. Starts the authorization code flow with PKCE, and gives the browser a short-lived cookie that the answer has to match.
+      parameters:
+      - $ref: '#/components/parameters/organization'
+      security: []
+      responses:
+        '302':
+          description: To Keycloak's sign-in page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /v1/auth/callback:
+    get:
+      summary: Come back from Keycloak
+      operationId: finishSignIn
+      tags:
+      - Sign-in
+      description: Takes `state` and `code` from Keycloak. On success it sets the session cookie, under a new ID. Every failure leads to the same address, with `signin=failed`.
+      security: []
+      responses:
+        '302':
+          description: To the web app
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -724,6 +767,7 @@ paths:
       - $ref: '#/components/parameters/orgId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Configuration
@@ -739,16 +783,19 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: standard
       x-security-impact: true
     put:
-      summary: Configure enterprise SSO (OIDC)
+      summary: Configure enterprise SSO (OIDC or SAML)
       operationId: putSso
       tags:
       - Enterprise SSO
-      description: Only users whose email domain the organization has verified are linked through this provider.
+      description: Opens this organization only, and only for emails in a domain it has verified. Identities are never linked to
+        a person's own account.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -759,6 +806,7 @@ paths:
               $ref: '#/components/schemas/SsoConfigUpdate'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Saved
@@ -774,6 +822,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -792,17 +842,10 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required:
-              - domain
-              additionalProperties: false
-              properties:
-                domain:
-                  type: string
-                  format: hostname
-                  maxLength: 253
+              $ref: '#/components/schemas/SsoDomainCreate'
       security:
       - session: []
+      - userToken: []
       responses:
         '201':
           description: DNS TXT record to publish
@@ -818,6 +861,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -834,6 +879,7 @@ paths:
       - $ref: '#/components/parameters/domainId'
       security:
       - session: []
+      - userToken: []
       responses:
         '200':
           description: Verification result
@@ -849,6 +895,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -867,6 +915,7 @@ paths:
       - $ref: '#/components/parameters/q'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -885,6 +934,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -908,6 +959,7 @@ paths:
               $ref: '#/components/schemas/CustomerWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '201':
@@ -924,6 +976,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -943,6 +997,7 @@ paths:
       - $ref: '#/components/parameters/customerId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -959,6 +1014,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -983,6 +1040,7 @@ paths:
               $ref: '#/components/schemas/CustomerWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -999,6 +1057,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1017,9 +1077,12 @@ paths:
       - $ref: '#/components/parameters/customerId'
       security:
       - session: []
+      - userToken: []
       responses:
         '204':
           description: Deleted; issued invoices keep only the name and tax ID required for records
+        '409':
+          description: An invoice to this customer is being sent at this moment
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1028,6 +1091,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       x-rate-limit-class: sensitive
@@ -1049,6 +1114,7 @@ paths:
       - $ref: '#/components/parameters/expand'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1067,6 +1133,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1090,6 +1158,7 @@ paths:
               $ref: '#/components/schemas/InvoiceWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '201':
@@ -1106,6 +1175,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1126,6 +1197,7 @@ paths:
       - $ref: '#/components/parameters/expand'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1142,6 +1214,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1166,6 +1240,7 @@ paths:
               $ref: '#/components/schemas/InvoiceWrite'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1184,6 +1259,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1203,14 +1280,18 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
-        '200':
-          description: Sent
+        '202':
+          description: The send is recorded, and the email goes out in the background. The invoice stays a draft until then
+            and can't be changed meanwhile.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Invoice'
+        '409':
+          description: Not a draft, already being sent, or the customer has no email address
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1219,6 +1300,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1238,6 +1321,7 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1247,7 +1331,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Invoice'
         '409':
-          description: Invoice has payments; issue a credit note instead
+          description: Money was received for this invoice; issue a credit note instead
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1256,6 +1340,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1282,6 +1368,7 @@ paths:
               $ref: '#/components/schemas/BulkRequest'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
         '200':
@@ -1298,6 +1385,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1317,15 +1406,24 @@ paths:
       - $ref: '#/components/parameters/invoiceId'
       security:
       - session: []
+      - userToken: []
       - bearer: []
       responses:
-        '200':
-          description: PDF
-          content:
-            application/pdf:
+        '302':
+          description: The PDF is ready. The link works for 5 minutes, for this file only, and downloads it.
+          headers:
+            Location:
               schema:
                 type: string
-                format: binary
+                format: uri
+        '202':
+          description: The PDF is being made. Ask again after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+        '409':
+          description: The invoice is a draft or void, so it has no PDF
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1334,6 +1432,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1343,12 +1443,54 @@ paths:
       x-api-key-scopes:
       - invoices:read
   /v1/orgs/{orgId}/invoices/{invoiceId}/attachments:
+    get:
+      summary: List an invoice's attachments
+      operationId: listAttachments
+      tags:
+      - Attachments
+      description: What each file is, and the ID to download it with. Never where it's stored.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Attachments, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attachment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - attachments:read
     post:
       summary: Upload a receipt or attachment
       operationId: uploadAttachment
       tags:
       - Attachments
-      description: JPEG, PNG, or PDF only, checked by content; at most 10 MiB; stored under a server-generated key.
+      description: JPEG, PNG, or PDF only, checked by content, not by extension or Content-Type; at most 10 MiB; stored under a
+        server-generated key. Of a picture, only the picture is kept, without its camera data.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1360,6 +1502,7 @@ paths:
               type: object
               required:
               - file
+              additionalProperties: false
               properties:
                 file:
                   type: string
@@ -1382,6 +1525,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1403,8 +1548,14 @@ paths:
       - session: []
       - bearer: []
       responses:
-        '200':
-          description: 'File, served with Content-Disposition: attachment and nosniff'
+        '302':
+          description: 'The link works for 5 minutes, for this file only. The file is served with Content-Disposition: attachment
+            and nosniff.'
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1413,6 +1564,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1443,6 +1596,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1495,7 +1650,11 @@ paths:
       operationId: createRefund
       tags:
       - Payments
-      description: Refundable amount = captured amount minus earlier refunds. Requires MFA in the current session.
+      description: >-
+        Refundable amount = captured amount minus earlier refunds, those still pending included. Requires an MFA check in
+        the last 10 minutes. An API token can't do MFA, so refunds made with one are limited to 5 a day per organization
+        and each is emailed to the owners. Any organization can make 20 a day. The refund starts as pending; the provider
+        performs it shortly after.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/paymentId'
@@ -1517,7 +1676,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Refund'
         '409':
-          description: Amount exceeds what is refundable
+          description: Amount exceeds what is refundable, the payment can't be refunded, or the Idempotency-Key was used for a different request
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1540,6 +1699,9 @@ paths:
       operationId: createCreditNote
       tags:
       - Payments
+      description: >-
+        Lowers what is owed. Whatever is more than that, which on a paid invoice is all of it, becomes the customer's
+        credit balance. The invoice's status doesn't change. At most 50 a day per organization.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1561,7 +1723,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreditNote'
         '409':
-          description: Amount exceeds the invoice's outstanding balance
+          description: Amount exceeds the invoice total minus earlier credit notes, the invoice can't be credited, or the Idempotency-Key was used for a different request
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1642,6 +1804,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1664,6 +1828,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CheckoutSession'
+        '409':
+          description: Nothing left to pay, or an earlier payment is being checked
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1672,6 +1838,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1688,13 +1856,19 @@ paths:
       security:
       - payLink: []
       responses:
-        '200':
-          description: PDF
-          content:
-            application/pdf:
+        '302':
+          description: The PDF is ready. The link works for 5 minutes, for this file only, and downloads it.
+          headers:
+            Location:
               schema:
                 type: string
-                format: binary
+                format: uri
+        '202':
+          description: The PDF is being made. Ask again after `Retry-After` seconds.
+          headers:
+            Retry-After:
+              schema:
+                type: integer
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1703,6 +1877,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payer
       x-rate-limit-class: public-auth
@@ -1734,6 +1910,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - payment-provider
       x-rate-limit-class: webhook-in
@@ -1775,8 +1953,11 @@ paths:
       operationId: createWebhookEndpoint
       tags:
       - Webhooks
-      description: HTTPS only. Every delivery resolves the host again and refuses private, loopback, link-local and metadata
-        addresses; redirects are never followed.
+      description: >-
+        HTTPS only. Every delivery resolves the host again and refuses private, loopback, link-local and metadata
+        addresses; redirects are never followed. Each delivery carries `Duebird-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256
+        of "<t>.<body>">`, made with the signing secret. An event has the same `id` on every attempt. An endpoint that fails 20
+        deliveries in a row is paused.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -1794,6 +1975,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebhookEndpointCreated'
+        '409':
+          description: The organization has 10 endpoints already
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1882,7 +2065,7 @@ paths:
       - session: []
       responses:
         '200':
-          description: Saved
+          description: Saved. It replaces the whole schedule; what wasn't given is off or empty.
           content:
             application/json:
               schema:
@@ -1907,7 +2090,9 @@ paths:
       operationId: sendReminder
       tags:
       - Reminders
-      description: Counts against the organization's daily SMS limit. Rate limited per organization, not per IP.
+      description: Counts against the organization's daily SMS limit. Rate limited per organization, not per IP. Goes to the
+        customer on each channel, and to each extra recipient on the channel their address belongs to, which must be one of
+        `channels`.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1922,9 +2107,10 @@ paths:
       - bearer: []
       responses:
         '202':
-          description: Queued
+          description: Recorded. It goes out in the background, unless the invoice is paid or void by then.
         '409':
-          description: Daily SMS limit reached
+          description: Daily SMS limit reached (`sms_limit`), nothing left to pay, a reminder on its way already, or the customer
+            has no address for a channel
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1979,6 +2165,7 @@ paths:
       operationId: createReport
       tags:
       - Reports
+      description: A report runs when it's saved, and every night.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -1996,6 +2183,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Report'
+        '409':
+          description: The organization already has 50 saved reports
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2016,7 +2205,7 @@ paths:
       operationId: updateReport
       tags:
       - Reports
-      description: Validated exactly as on create.
+      description: Validated exactly as on create. Output of the old definition is no longer offered, and a new run starts.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/reportId'
@@ -2082,18 +2271,27 @@ paths:
       operationId: getReportOutput
       tags:
       - Reports
+      description: Cells starting with = + - @ tab or CR are prefixed with a single quote.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/reportId'
       security:
       - session: []
       responses:
-        '200':
-          description: CSV; cells starting with = + - @ tab or CR are prefixed with a single quote
-          content:
-            text/csv:
+        '202':
+          description: The first run of this definition isn't finished. Ask again after Retry-After seconds
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+        '302':
+          description: 'The link works for 5 minutes, for this file only. The file is served as text/csv with Content-Disposition:
+            attachment and nosniff.'
+          headers:
+            Location:
               schema:
                 type: string
+                format: uri
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2144,6 +2342,7 @@ paths:
       operationId: createApiKey
       tags:
       - Public API
+      description: Requires an MFA check in the last 10 minutes. All owners are told by email. 10 a day per organization.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -2161,6 +2360,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyCreated'
+        '409':
+          description: The organization already has 50 active keys
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2187,7 +2388,7 @@ paths:
       - session: []
       responses:
         '204':
-          description: Revoked; tokens issued from it stop working within 5 minutes
+          description: Revoked; tokens issued from it stop working at once
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2207,8 +2408,9 @@ paths:
       operationId: issueToken
       tags:
       - Public API
-      description: Issued scope = requested scopes intersected with the key's scopes; a request for a scope the key lacks
-        is rejected, not widened. Token lifetime 15 minutes, audience duebird-api.
+      description: The client ID is the key's `id`, the client secret the key itself. Issued scope = requested scopes; a request
+        that names no scope, or one the key lacks, is rejected with 400 `invalid_scope`, not widened or narrowed. Token lifetime
+        15 minutes, audience duebird-api.
       requestBody:
         required: true
         content:
@@ -2243,7 +2445,8 @@ paths:
       operationId: createExport
       tags:
       - Public API
-      description: Viewers need MFA enrolled (RA-002).
+      description: Viewers need a sign-in with MFA (RA-002). `from` and `to` are UTC dates, both included, and select by the
+        date a record was created.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -2285,6 +2488,7 @@ paths:
       operationId: getExport
       tags:
       - Public API
+      description: Viewers need a sign-in with MFA, as for createExport. The file, and with it `downloadUrl`, is gone after 7 days.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/exportId'
@@ -2372,13 +2576,75 @@ paths:
       - owner
       x-rate-limit-class: standard
       x-security-impact: true
+  /internal/staff/sign-in:
+    get:
+      summary: 'Staff: sign in'
+      operationId: startStaffSignIn
+      tags:
+      - Admin
+      description: Like startSignIn, at the staff realm, which accepts a passkey and nothing else.
+      security: []
+      responses:
+        '302':
+          description: To Keycloak's sign-in page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /internal/staff/callback:
+    get:
+      summary: 'Staff: come back from Keycloak'
+      operationId: finishStaffSignIn
+      tags:
+      - Admin
+      description: Like finishSignIn. The API checks for itself that the token is from the staff realm and that a passkey was used, and sets the staff cookie.
+      security: []
+      responses:
+        '302':
+          description: To the staff page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.signed_in
   /internal/admin/orgs:
     get:
       summary: 'Staff: search organizations'
       operationId: adminSearchOrgs
       tags:
       - Admin
-      description: Staff role is checked in the application on every request, independent of network routing.
+      description: Staff role is checked in the application on every request, independent of network routing. Finds organizations by
+        name or ID, never by person. `q` needs at least 2 characters.
       parameters:
       - $ref: '#/components/parameters/q'
       security:
@@ -2421,7 +2687,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Organization'
+                $ref: '#/components/schemas/AdminOrganization'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2461,6 +2727,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImpersonationSession'
+        '409':
+          description: This session already views the product as someone. End that first
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2498,6 +2766,67 @@ paths:
       x-rate-limit-class: standard
       x-security-impact: true
       x-audit-event: admin.impersonation_ended
+  /internal/admin/jobs:
+    get:
+      summary: 'Staff: background jobs that are waiting or failed'
+      operationId: adminListJobs
+      tags:
+      - Admin
+      description: 'Newest first, at most 100; failed ones for 7 days. Read-only: no operation stops, starts or cancels a job. Shows
+        no arguments, and of an error only its kind.'
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: admin.jobs_viewed
+  /internal/admin/logout:
+    post:
+      summary: 'Staff: sign out'
+      operationId: adminLogout
+      tags:
+      - Admin
+      description: Also ends impersonation.
+      security:
+      - staffSession: []
+      responses:
+        '204':
+          description: Signed out here and at Keycloak
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: auth.signed_out
 components:
   securitySchemes:
     session:
@@ -2510,6 +2839,19 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token from /v1/oauth/token. RS256 only; aud=duebird-api; 15 minutes.
+    userToken:
+      type: oauth2
+      description: Access token from Keycloak, sent as a bearer token. People sign in at Keycloak through the authorization
+        code flow with PKCE; the API never receives a password. From the `duebird` realm it opens all of the person's
+        organizations and needs a verified email. From the `duebird-sso` realm it opens only the organization whose provider
+        was used, and only for an email in a domain that organization has verified. RS256 only; aud=duebird-api; 15 minutes
+        at most.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.duebird.test/realms/duebird/protocol/openid-connect/auth
+          tokenUrl: https://auth.duebird.test/realms/duebird/protocol/openid-connect/token
+          scopes:
+            openid: Sign in
     apiKey:
       type: http
       scheme: basic
@@ -2528,7 +2870,7 @@ components:
       type: apiKey
       in: header
       name: Provider-Signature
-      description: HMAC-SHA256 over timestamp and raw body.
+      description: '`t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">`. The provider signs again for every delivery.'
   parameters:
     orgId:
       name: orgId
@@ -2630,6 +2972,7 @@ components:
       schema:
         type: string
         maxLength: 200
+      description: The `id` of the last item on the page before. Refused with 400 if that item no longer exists.
     limit:
       name: limit
       in: query
@@ -2667,6 +3010,13 @@ components:
         - -total
         - createdAt
         - -createdAt
+    organization:
+      name: organization
+      in: query
+      schema:
+        type: string
+        format: uuid
+      description: Sign in through this organization's own provider. Opens that organization only.
     expand:
       name: expand
       in: query
@@ -2689,7 +3039,7 @@ components:
         type: string
         minLength: 16
         maxLength: 64
-      description: Repeating a request with the same key returns the first result.
+      description: Repeating a request with the same key returns the first result. The same key with a different request is refused with 409.
   schemas:
     Role:
       type: string
@@ -2710,6 +3060,41 @@ components:
         requestId:
           type: string
       description: Generic message only; no stack traces, SQL, hostnames or internal IDs.
+    LinkToken:
+      type: object
+      required:
+      - token
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 43
+          maxLength: 64
+    MemberUpdate:
+      type: object
+      required:
+      - role
+      additionalProperties: false
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        keepApiKeyIds:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+          description: 'When demoting an owner: keys they created that stay active. All others are revoked.'
+    SsoDomainCreate:
+      type: object
+      required:
+      - domain
+      additionalProperties: false
+      properties:
+        domain:
+          type: string
+          format: hostname
+          maxLength: 253
     SignupRequest:
       type: object
       required:
@@ -2725,6 +3110,7 @@ components:
           type: string
           minLength: 1
           maxLength: 120
+          pattern: ^[^\x00-\x1f\x7f]+$
         referralCode:
           type: string
           pattern: ^[A-Za-z0-9]{8,16}$
@@ -2744,7 +3130,7 @@ components:
         logoUrl:
           type: string
           format: uri
-          description: Served by Duebird, not user-supplied
+          description: Served by Duebird, not user-supplied. Works for 5 minutes
         createdAt:
           type: string
           format: date-time
@@ -2851,6 +3237,9 @@ components:
           - $ref: '#/components/schemas/PublicUser'
           - type: 'null'
           description: Set when staff acted while impersonating this user
+        reason:
+          type: string
+          description: Why staff looked, in their own words. Set together with onBehalfOf
         target:
           type: string
         ip:
@@ -2876,9 +3265,13 @@ components:
       properties:
         enabled:
           type: boolean
+        protocol:
+          type: string
+          enum:
+          - oidc
+          - saml
         issuer:
           type: string
-          format: uri
         clientId:
           type: string
         enforced:
@@ -2887,8 +3280,19 @@ components:
           type: array
           items:
             type: string
+        redirectUri:
+          type: string
+          format: uri
+          description: Address to register at the provider. The same before and after it's configured.
+        providerAlias:
+          type: string
+          description: Sent as `kc_idp_hint` to start a sign-in through this provider in the `duebird-sso` realm.
       description: Client secret is write-only and never returned.
     SsoConfigUpdate:
+      oneOf:
+      - $ref: '#/components/schemas/SsoOidcUpdate'
+      - $ref: '#/components/schemas/SsoSamlUpdate'
+    SsoOidcUpdate:
       type: object
       required:
       - issuer
@@ -2896,17 +3300,51 @@ components:
       - clientSecret
       additionalProperties: false
       properties:
+        protocol:
+          type: string
+          const: oidc
         issuer:
           type: string
           format: uri
-          pattern: ^https://
+          pattern: ^https://[^?#]+$
+          maxLength: 500
         clientId:
           type: string
+          minLength: 1
           maxLength: 200
         clientSecret:
           type: string
+          minLength: 1
           maxLength: 500
           writeOnly: true
+        enforced:
+          type: boolean
+    SsoSamlUpdate:
+      type: object
+      required:
+      - protocol
+      - issuer
+      - signOnUrl
+      - certificate
+      additionalProperties: false
+      properties:
+        protocol:
+          type: string
+          const: saml
+        issuer:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: The provider's entity ID.
+        signOnUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+          maxLength: 500
+        certificate:
+          type: string
+          maxLength: 8000
+          description: The provider's signing certificate, PEM.
         enforced:
           type: boolean
     SsoDomain:
@@ -3071,6 +3509,19 @@ components:
           minimum: 0
           maximum: 100000000000
           description: Amount in minor units (cents). Never a float.
+        taxRate:
+          type: string
+          description: Percent, from the tax provider. Missing until the invoice is sent, and `tax` is 0 until then.
+        taxJurisdiction:
+          type: string
+          maxLength: 100
+          description: Text from the tax provider. Escape it like any other text.
+        sendError:
+          type: string
+          enum:
+          - tax_unavailable
+          - email_refused
+          description: Why the last send didn't go out. The invoice is still a draft and can be sent again.
         dueDate:
           type: string
           format: date
@@ -3279,6 +3730,23 @@ components:
             $ref: '#/components/schemas/LineItem'
         status:
           type: string
+    AbuseReport:
+      type: object
+      required:
+      - reportToken
+      - reason
+      additionalProperties: false
+      properties:
+        reportToken:
+          type: string
+          minLength: 43
+          maxLength: 64
+        reason:
+          type: string
+          enum:
+          - fake
+          - unwanted
+          - other
     CheckoutSession:
       type: object
       properties:
@@ -3342,6 +3810,12 @@ components:
           type: array
           items:
             type: string
+        status:
+          type: string
+          description: Paused after 20 failed deliveries in a row. To start again, delete it and register it again.
+          enum:
+          - active
+          - paused
         createdAt:
           type: string
           format: date-time
@@ -3632,6 +4106,53 @@ components:
           type: string
           minLength: 10
           maxLength: 500
+          description: The organization's owners can read this.
+    AdminOrganization:
+      allOf:
+      - $ref: '#/components/schemas/Organization'
+      - type: object
+        properties:
+          users:
+            type: array
+            description: Who can be impersonated here. No email addresses.
+            items:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                displayName:
+                  type: string
+                role:
+                  $ref: '#/components/schemas/Role'
+    AdminJob:
+      type: object
+      properties:
+        job:
+          type: string
+          enum:
+          - send_invoice
+          - render_pdf
+          - refund
+          - send_reminder
+          - deliver_webhook
+          - run_report
+          - run_export
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        attempts:
+          type: integer
+        error:
+          oneOf:
+          - type: string
+          - type: 'null'
+          description: The kind of error, never its text
+        requestedAt:
+          type: string
+          format: date-time
     ImpersonationSession:
       type: object
       properties:
@@ -3653,6 +4174,12 @@ components:
             $ref: '#/components/schemas/Error'
     NotFound:
       description: Not found, or not visible to the caller
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: A service this request depends on can't be reached; the request was denied
       content:
         application/json:
           schema:

@@ -1,0 +1,2 @@
+# Playwright brings its own Chromium. Raise this with every Chromium security release.
+playwright

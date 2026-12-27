@@ -1,0 +1,109 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: {{ $ns }}
+  labels: { app: keycloak }
+# Keycloak fills in ${...} from its environment, so no secret is stored here.
+data:
+{{ (.Files.Glob "files/*-realm.json").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: {{ $ns }}
+  labels: { app: keycloak }
+spec:
+  selector: { app: keycloak }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: {{ $ns }}
+  labels: { app: keycloak }
+spec:
+  replicas: 1
+  # One at a time: two instances don't share a cache here, and don't fit.
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # its KEYCLOAK_* variables would clash with ours
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Keycloak exits if its database isn't there, and restarts ever more slowly.
+        - name: wait-for-postgres
+          image: {{ include "duebird-data.image" .Values.postgres.image }}
+          command: [sh, -c, "until pg_isready -h postgres -U keycloak -d keycloak; do sleep 2; done"]
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.mailpit.resources | nindent 12 }}
+      containers:
+        - name: keycloak
+          image: {{ include "duebird-data.image" .Values.keycloak.image }}
+          args: [start, --optimized, --import-realm]   # the image is built for PostgreSQL
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          env:
+            - { name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak" }
+            - { name: KC_DB_USERNAME, value: keycloak }
+            {{- include "duebird-data.secretEnv" (list "KC_DB_PASSWORD" "keycloak-db-password") | nindent 12 }}
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            {{- include "duebird-data.secretEnv" (list "KC_BOOTSTRAP_ADMIN_PASSWORD" "keycloak-admin-password") | nindent 12 }}
+            - name: KC_HOSTNAME
+              value: {{ required "keycloak.publicUrl is required" .Values.keycloak.publicUrl | quote }}
+            # The API calls http://keycloak:8080 inside the namespace, without
+            # TLS (RA-001). Tokens still name the public address as issuer.
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_CACHE, value: local }
+            # The default, 70%, leaves too little of the limit for the rest of the JVM.
+            - { name: JAVA_OPTS_KC_HEAP, value: "-XX:MaxRAMPercentage=50 -XX:InitialRAMPercentage=25" }
+            # Read by the realm file.
+            - name: DUEBIRD_APP_URL
+              value: {{ required "keycloak.appUrl is required" .Values.keycloak.appUrl | quote }}
+            - name: DUEBIRD_API_URL
+              value: {{ required "keycloak.apiUrl is required" .Values.keycloak.apiUrl | quote }}
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_WEB_CLIENT_SECRET" "keycloak-web-client-secret") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_STAFF_CLIENT_SECRET" "keycloak-staff-client-secret") | nindent 12 }}
+            - { name: GOOGLE_LOGIN_ENABLED, value: {{ .Values.keycloak.googleLogin | quote }} }
+            - { name: GITHUB_LOGIN_ENABLED, value: {{ .Values.keycloak.githubLogin | quote }} }
+            {{- range $name := list "google-client-id" "google-client-secret" "github-client-id" "github-client-secret" }}
+            {{- include "duebird-data.optionalSecretEnv" (list ($name | upper | replace "-" "_") $name) | nindent 12 }}
+            {{- end }}
+            - { name: SMTP_HOST, value: mailpit }
+            - { name: SMTP_PORT, value: "1025" }
+            - { name: SMTP_FROM, value: no-reply@duebird.test }
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_ADMIN_CLIENT_SECRET" "keycloak-admin-client-secret") | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.keycloak.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /opt/keycloak/data }
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: data, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+        - { name: realm, configMap: { name: keycloak-realm } }

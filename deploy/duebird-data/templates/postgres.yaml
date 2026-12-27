@@ -1,0 +1,91 @@
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: {{ $ns }}
+  labels: { app: postgres }
+# Run in name order, once, when the data directory is empty. A change here does
+# nothing to a database that already exists.
+data:
+{{ (.Files.Glob "files/*.sql").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ $ns }}
+  labels: { app: postgres }
+spec:
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: {{ $ns }}
+  labels: { app: postgres }
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70        # postgres in the alpine image
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: {{ include "duebird-data.image" .Values.postgres.image }}
+          ports:
+            - containerPort: 5432
+          env:
+            - { name: POSTGRES_DB, value: duebird }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+            # The server's administrator. Used at first start only; nothing
+            # else in the namespace receives it.
+            {{- include "duebird-data.secretEnv" (list "POSTGRES_PASSWORD" "postgres-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_PASSWORD" "db-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_MIGRATOR_PASSWORD" "db-migrator-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_DB_PASSWORD" "keycloak-db-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_WORKER_PASSWORD" "db-worker-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_RECON_PASSWORD" "db-recon-password") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "DB_PAYMENTS_PASSWORD" "db-payments-password") | nindent 12 }}
+          # Over TCP: while the init scripts run, the server listens on its
+          # socket only, so the pod isn't ready until they have finished.
+          startupProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, duebird] }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, duebird] }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: init, configMap: { name: postgres-init } }
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+  # The claim outlives scaling to zero and `helm uninstall`.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: {{ .Values.postgres.storage }} }

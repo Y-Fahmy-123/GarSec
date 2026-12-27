@@ -6,10 +6,11 @@ They run **warn-only** in [`paved-road.yaml`](../../platform/ci/paved-road.yaml)
 
 | File | Flags | Allowed in | Why |
 |---|---|---|---|
-| [`outbound-http.yaml`](rules/outbound-http.yaml) | `fetch`, `axios`, `undici`, Node's `http`/`https` client calls, `requests`, `httpx`, `urllib.request` and similar | `src/http/safe-client.*` | [ADR-009](../../docs/adr/ADR-009-outbound-http.md) |
+| [`outbound-http.yaml`](rules/outbound-http.yaml) | `fetch`, `axios`, `undici`, Node's `http`/`https` client calls, `requests`, `httpx`, `httpcore`, `urllib.request` and similar | `src/http/safe-client.*` | [ADR-009](../../docs/adr/ADR-009-outbound-http.md) |
 | [`database-access.yaml`](rules/database-access.yaml) | SQL strings and database drivers | `src/db/` | [ADR-002](../../docs/adr/ADR-002-multi-tenancy.md) |
 | [`authorization.yaml`](rules/authorization.yaml) | Decisions made on a role, scope or `isAdmin`-style flag | `src/auth/` | [ADR-003](../../docs/adr/ADR-003-authorization.md) |
 | [`tenant-scoping.yaml`](rules/tenant-scoping.yaml) | SQL in `src/db/` that never mentions `org_id`; `findById(id)` outside `withOrganization(...)` | Migrations | [ADR-002](../../docs/adr/ADR-002-multi-tenancy.md) |
+| [`templates.yaml`](rules/templates.yaml) | `safe`, `Markup`, and Jinja2 without autoescaping | Nowhere | [ADR-006](../../docs/adr/ADR-006-pdf-rendering.md) |
 
 Tests are exempt from all of them. **The "Allowed in" paths are part of the rule:** if a paved road moves, update its rule in the same pull request.
 
