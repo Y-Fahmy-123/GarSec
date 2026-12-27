@@ -1,7 +1,10 @@
-"""The payment provider's records, read with the key that only worker-money has."""
+"""The payment provider's records and refunds, with the key that only worker-money has."""
+import json
 import re
 from datetime import datetime
 from urllib.parse import quote
+
+from .http.safe_client import OutboundError
 
 ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 MAX_PAGES = 1000
@@ -28,6 +31,16 @@ def _payment(item):
             "refunded": _amount(item["amountRefunded"]), "created_at": created_at}
 
 
+def _refund(item, refund_id, refund):
+    """It must be about exactly this refund, or it settles nothing."""
+    expected = {"reference": refund_id, "paymentId": refund["provider_payment_id"], "amount": refund["amount"], "currency": refund["currency"]}
+    if {name: item[name] for name in expected} != expected or type(item["amount"]) is not int:
+        raise ValueError
+    if not ID.fullmatch(item["id"]) or item["status"] not in ("pending", "succeeded", "failed"):
+        raise ValueError
+    return {"id": item["id"], "status": item["status"]}
+
+
 class Provider:
     def __init__(self, url, key, client):
         self._url, self._key, self._client = url, key, client
@@ -50,3 +63,30 @@ class Provider:
         except (KeyError, TypeError, ValueError):
             pass
         raise UnreadableAnswer
+
+    def refund(self, refund_id, refund):
+        """Asks for it. The same ID again gets the same refund, not a second one. A 422
+        is the provider's own "no"; any other trouble leaves the outcome unknown."""
+        body = {"reference": refund_id, "paymentId": refund["provider_payment_id"], "amount": refund["amount"], "currency": refund["currency"]}
+        status, answer = self._client.request(
+            "POST", f"{self._url}/v1/refunds",
+            {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json", "Idempotency-Key": refund_id}, json.dumps(body).encode())
+        if status == 422:
+            return {"id": None, "status": "failed"}
+        if status != 200:
+            raise OutboundError(f"answered_{status}")
+        try:
+            return _refund(json.loads(answer), refund_id, refund)
+        except (KeyError, TypeError, ValueError, RecursionError):
+            raise UnreadableAnswer from None
+
+    def find_refund(self, refund_id, refund):
+        """What became of it, or None if the provider never got the request."""
+        answer = self._client.get_json(f"{self._url}/v1/refunds?reference={quote(refund_id, safe='')}", {"Authorization": f"Bearer {self._key}"})
+        try:
+            found = answer["refunds"]
+            if not isinstance(found, list) or len(found) > 1:
+                raise ValueError
+            return _refund(found[0], refund_id, refund) if found else None
+        except (KeyError, TypeError, ValueError):
+            raise UnreadableAnswer from None
