@@ -63,3 +63,11 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - The scheduler is a third process with its own Redis user, which can only add jobs. It asks for reconciliation every hour, and the job does it once a day, so an outage at the wrong hour doesn't cost a day.
 - Each worker keeps its unacknowledged jobs under its own Redis keys. Celery's default is one shared set, where either worker could have changed the other's.
 - The API may add to the `general` queue only.
+
+**Refunds (sprint 5, 2026-12-27)**
+
+- **The API doesn't queue refunds.** It still may not add to the `money` queue. Every 15 seconds the scheduler asks `worker-money` for a sweep, which finds new rows and those without an answer. So a refund waits up to 15 seconds, and a stolen API password for Redis can't start one.
+- **The idempotency key is the refund's ID, not the payment's.** Two partial refunds of one payment would share the payment's ID, and the provider would treat the second as a repeat and never pay it.
+- **Refunds have no maximum number of attempts.** Without an answer nobody knows whether the money moved, so giving up would be a guess, and would free the amount to be refunded again. The refund stays pending. Attempts go from 2 minutes to an hour apart, each first asks what became of the earlier ones, and from the third on they raise an alert.
+- **A refund only fails when the provider says so:** the status `failed`, or a 422. A person then gets an alert.
+- **Refund events from the provider are still held for a person.** `worker-money` asks for the outcome itself. A real provider would send an event for each refund, so handling them comes before connecting one.

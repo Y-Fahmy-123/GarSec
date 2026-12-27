@@ -50,7 +50,7 @@ Duebird stores only the provider's session and payment IDs, the amount, currency
 
 ## Keys (added in sprint 3)
 
-The API creates checkouts, yet only the money worker may hold the provider's key (SC-X.18). So the provider issues two: a **checkout key** that can open and expire checkouts and nothing else, for the API, and the **full key**, which reads payments and will make refunds, for `worker-money`. A stolen checkout key can't read a payment or move money.
+The API creates checkouts, yet only the money worker may hold the provider's key (SC-X.18). So the provider issues two: a **checkout key** that can open and expire checkouts and nothing else, for the API, and the **full key**, which reads payments and makes refunds, for `worker-money`. A stolen checkout key can't read a payment or move money.
 
 ## Security requirements this decision creates
 

@@ -28,7 +28,7 @@ FILES_MASTER_KEY="$(openssl rand -base64 32)" \
 | `db-recon-password` | `worker-money`, as `duebird_recon` |
 | `db-payments-password` | The API's payment event handler, as `duebird_payments` |
 | `jobs-api-password`, `jobs-general-password`, `jobs-money-password`, `jobs-beat-password` | The API, the two workers and the scheduler: one each, as their own user on `redis-jobs` |
-| `payment-provider-key` | **`worker-money` only** (SC-X.18), and the mock provider itself. Reads payments |
+| `payment-provider-key` | **`worker-money` only** (SC-X.18), and the mock provider itself. Reads payments and makes refunds |
 | `payment-checkout-key` | The API. Opens and expires checkouts, nothing else |
 | `payment-webhook-secret`, `payment-webhook-secrets` | The mock provider signs with the first; the API accepts any in the second. To change it without losing events, set `PAYMENT_WEBHOOK_SECRETS="new,old"` for a while |
 | `tax-provider-key` | `worker-general`, and the mock tax provider itself |

@@ -40,6 +40,8 @@ Every operation in `api/openapi.yaml` names one of these classes in `x-rate-limi
 | **API key creation** | Persistence after account compromise | 10 per organization per day | `sensitive` limit | Refuse; alert the owner |
 | **Referral credit** | Credit farmed with self-made organizations | **No automated control in v1.0** | Weekly manual review of referral credit by the growth lead | See decision 1 of the P1 requirements review, and RA-005 |
 
+**Built so far (sprint 5):** for refunds, 20 a day and 5 with API tokens; for credit notes, 50 a day. A day is the last 24 hours. The owners get an email when the last allowed one is used, and every refusal raises an alert. **The 50% of revenue limit isn't built.** Taken literally, it stops an organization with one recent payment from refunding it in full. The product manager needs to decide what applies to small organizations first.
+
 ## Rules that apply to every flow
 
 - Limits are enforced on the server and checked inside the same transaction as the action they limit, so parallel requests can't slip past them.

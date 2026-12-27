@@ -136,9 +136,10 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `invoice_sends` | `org_id`, `invoice_id`, `requested_by`, `recipient`, `status`, `next_attempt_at` | An authorized send. The job names this row, and the worker acts on it |
 | `pay_links` | `org_id`, `invoice_id`, `send_id`, `token_hash`, `report_token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
 | `line_items` | `org_id`, `invoice_id`, `description`, `quantity`, `unit_amount` | |
-| `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `amount_refunded`, `currency`, `status` | |
-| `refunds` | `org_id`, `payment_id`, `amount`, `status`, `idempotency_key`, `requested_by` | |
-| `credit_notes` | `org_id`, `invoice_id`, `amount`, `reason`, `idempotency_key`, `created_by` | |
+| `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `currency`, `status` | What was given back is the sum of its `refunds` |
+| `refunds` | `org_id`, `payment_id`, `public_id`, `amount`, `status`, `reason`, `requested_by`, `via_api_token`, `provider_refund_id`, `next_attempt_at` | An authorized refund. The job names this row, and `public_id` is the provider's idempotency key |
+| `credit_notes` | `org_id`, `invoice_id`, `amount`, `customer_credit`, `reason`, `created_by` | `customer_credit` is the part that went to the customer's balance |
+| `idempotency_keys` | `org_id`, `key` (unique per organization), `fingerprint`, `answer` | The first answer to a request that moves money. Never deleted: a forgotten key could move it again |
 | `invoice_pdfs` | `org_id`, `invoice_id`, `public_id`, `status`, `next_attempt_at` | A request for a PDF, then the PDF. `public_id` is its name in the file store |
 | `abuse_reports` | `org_id`, `pay_link_id`, `reason` | From the link in every invoice email |
 | `checkout_sessions` | `org_id`, `invoice_id`, `provider_session_id`, `amount`, `currency`, `status` | At most one open per invoice; events must match it |
@@ -164,9 +165,11 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `duebird_api` | API | Enforced; the API sets `app.current_org` at the start of each transaction | Read and write on tenant tables; insert-only on `audit_events` |
 | `duebird_payments` | The API's payment event handler only, on its own connections | Enforced; `provider_events` has no single owner, so its policies name this role | The only role that adds payments or marks an invoice paid |
 | `duebird_worker` | General worker | Enforced; one transaction per organization | Read and write on the tenant tables its jobs use; insert-only on `audit_events` |
-| `duebird_recon` | Money worker | Enforced. A policy of its own lets it read every organization's `payments`, instead of `BYPASSRLS` | Read-only on `payments` (and `refunds`, once they exist) and `provider_events`; may delete events older than 13 months; writes its own runs and findings |
+| `duebird_recon` | Money worker | Enforced. A policy of its own lets it read every organization's `payments`, instead of `BYPASSRLS` | Read-only on `payments`, `refunds` and `provider_events`; counts a refund's attempts, and settles it through `settle_refund`; may delete events older than 13 months; writes its own runs and findings |
 
 A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).
+
+Money that goes back moves through three functions that run as the tables' owner: `request_refund` and `issue_credit_note` for the API, `settle_refund` for the money worker. Each locks the payment or invoice, checks the amount and writes everything in one step. No service may write `refunds`, `credit_notes`, `amount_credited` or `credit_balance` itself.
 
 ## Main request path
 
