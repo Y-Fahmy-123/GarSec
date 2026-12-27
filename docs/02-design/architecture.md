@@ -62,7 +62,6 @@ flowchart TB
     worker[Workers: general and money<br/>Python, Celery]
     renderer[Renderer<br/>Chromium, no outbound network]
     beat[Scheduler<br/>Celery beat]
-    flower[Job dashboard<br/>Flower, staff network only]
   end
 
   subgraph data [Data]
@@ -80,7 +79,6 @@ flowchart TB
   caddy --> paypage
   caddy --> api
   caddy --> kc
-  caddy -- "staff network,<br/>staff sign-in" --> flower
   caddy -- "files host,<br/>signed GET only" --> files
   api --> opa
   api --> pg
@@ -90,7 +88,6 @@ flowchart TB
   api --> kc
   beat --> rjobs
   rjobs --> worker
-  flower --> rjobs
   worker -- "HTML in, PDF out" --> renderer
   worker --> pg
   worker --> files
@@ -100,7 +97,7 @@ flowchart TB
 
 | Container | Responsibility | Talks to | ADR |
 |---|---|---|---|
-| **Caddy** | TLS termination, routing by host (`app.`, `pay.`, `api.`, `auth.`, `files.duebird.test`), security headers | All public-facing containers | — |
+| **Caddy** | TLS termination, routing by host (`app.`, `pay.`, `api.`, `auth.`, `files.duebird.test`), security headers. Two doors: one for everyone, one for the staff network. Also serves the pages (`app/services/web`) | All public-facing containers | ADR-008 |
 | **Web app** | Browser UI for members; calls the API with the session cookie | API | — |
 | **Payer pages** | Invoice view and checkout start for payers; no session | API (`/v1/pay/*`) | ADR-001 |
 | **API** | REST API (`/v1`, `/internal/admin`), request validation against `api/openapi.yaml`, authorization through OPA, enqueues jobs | OPA, PostgreSQL, both Redis instances, RustFS, Keycloak, payment provider | ADR-003, ADR-005, ADR-008 |
@@ -109,7 +106,6 @@ flowchart TB
 | **Money worker** | Refunds and daily reconciliation; the only worker with the payment provider's key | PostgreSQL, Redis (jobs), payment provider | ADR-004, ADR-009 |
 | **Renderer** | Turns one HTML document into a PDF; holds no secrets | — | ADR-006 |
 | **Scheduler** | Triggers recurring jobs (reminders, nightly reports, reconciliation) | Redis (jobs) | ADR-004 |
-| **Job dashboard** | Flower UI for queued, running, and failed jobs; staff only | Redis (jobs) | ADR-008 |
 | **PostgreSQL** | System of record; tenant isolation by row-level security | — | ADR-002 |
 | **Redis (sessions)** | Sessions and rate-limit counters; API only | — | ADR-004, ADR-005 |
 | **Redis (jobs)** | Celery broker and results | — | ADR-004 |
@@ -154,10 +150,10 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `reports` | `org_id`, `name`, `definition` (jsonb), `updated_at` | Checked when it's saved, and again by the worker when it's used |
 | `report_runs` | `org_id`, `report_id`, `public_id`, `status`, `next_attempt_at`, `finished_at` | `public_id` is the file's name in the file store. Output counts only if it was asked for after the report last changed |
 | `exports` | `org_id`, `dataset`, `from_date`, `to_date`, `public_id`, `status`, `requested_by`, `api_key_id` | The same. The row outlives the file, as a record of who took what |
-| `referrals` | `referrer_org_id`, `referred_org_id`, `credited_at`, `credit_amount` | |
+| `referrals` | `org_id` (the referrer), `referred_org_id` (unique), `credited_at`, `credit_amount` | Added by a trigger, with the credit, when the referred organization sends its first invoice |
 | `sso_configs` | `org_id`, `issuer`, `client_id`, `client_secret_encrypted`, `enforced` | |
 | `sso_domains` | `org_id`, `domain`, `txt_token`, `status` | |
-| `audit_events` | `org_id`, `actor_user_id`, `on_behalf_of_user_id`, `reason`, `event`, `target`, `ip`, `at` | Insert-only for the application role |
+| `audit_events` | `org_id`, `staff_id`, `staff_name`, `on_behalf_of`, `reason`, `event`, `target`, `ip`, `request_id`, `at` | What staff did. The API can add and read, and nobody can change or delete. `org_id` is empty for a search |
 
 ### Database roles
 
@@ -173,6 +169,8 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).
 
 Money that goes back moves through three functions that run as the tables' owner: `request_refund` and `issue_credit_note` for the API, `settle_refund` for the money worker. Each locks the payment or invoice, checks the amount and writes everything in one step. No service may write `refunds`, `credit_notes`, `amount_credited` or `credit_balance` itself.
+
+Staff look across organizations through two functions only, a search and the list of jobs. Each records who looked in the same step.
 
 Two more kinds of rows that no service may add itself: webhook deliveries, which triggers on `invoices`, `refunds` and `credit_notes` record, and scheduled reminders, which `plan_reminder` does. The general worker can only carry them out.
 

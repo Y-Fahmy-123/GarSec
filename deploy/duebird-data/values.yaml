@@ -21,6 +21,8 @@ keycloak:
   publicUrl: ""
   # The web app's address: the only place the duebird-spa client may redirect to.
   appUrl: ""
+  # The API's address: the only place that the clients of the API may send people back to.
+  apiUrl: ""
   # Turn on once the client ID and secret are in the duebird-app secret. Read
   # when the realm is first imported; later, change it in Keycloak.
   googleLogin: false

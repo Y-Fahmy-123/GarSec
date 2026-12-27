@@ -50,6 +50,8 @@ jobs:
               --helm-set "smsProvider.image=example.invalid/sms-provider@$DIGEST" \
               --helm-set renderer.image.repository=example.invalid/renderer \
               --helm-set "renderer.image.digest=$DIGEST" \
+              --helm-set web.image.repository=example.invalid/web \
+              --helm-set "web.image.digest=$DIGEST" \
               --helm-set worker.image.repository=example.invalid/worker \
               --helm-set "worker.image.digest=$DIGEST" \
               --helm-set "image.digest=$DIGEST"

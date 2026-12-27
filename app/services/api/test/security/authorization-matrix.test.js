@@ -92,9 +92,6 @@ before(async () => {
     .json.find(({ email }) => email === "removed@nile.test");
   assert.equal((await world.call("DELETE", `/v1/orgs/${a.id}/members/${member.id}`, { token: await world.signIn(a.owner) })).status, 204);
 
-  // The staff realm is another issuer.
-  const from = (issuer, claims) => world.keycloak.sign({ claims: { iss: issuer, ...claims } });
-  const subject = world.keycloak.users.get(a.owner).subject;
   // One key each that can do everything, exchanged for a token with the scopes a row needs.
   const keys = { a: await world.addKey(a, EVERY_SCOPE), b: await world.addKey(b, EVERY_SCOPE) };
   const right = (row) => (scopesOf(row).length ? scopesOf(row) : EVERY_SCOPE);
@@ -109,9 +106,14 @@ before(async () => {
     token_right_scope: (row) => world.tokenFor(keys.a, right(row)),
     token_wrong_scope: (row) => world.tokenFor(keys.a, wrongScopes(row)),
     token_other_org: (row) => world.tokenFor(keys.b, right(row)),
-    staff_not_impersonating: await from(world.keycloak.issuer.replace(/duebird$/, "duebird-staff"), { sub: subject }),
     not_signed_in: undefined,
   };
+  // Staff have a cookie and no token, so these two are browsers.
+  tokens.staff_not_impersonating = await world.staffBrowser();
+  tokens.staff_impersonating_owner = await world.staffBrowser();
+  const { json: { user } } = await world.call("GET", "/v1/me", { token: tokens.owner });
+  const started = await tokens.staff_impersonating_owner.go("POST", `/internal/admin/orgs/${a.id}/impersonate`, { body: { userId: user.id, reason: "Ticket 42: can't see invoices" } });
+  assert.equal(started.status, 200, started.text);
 });
 after(() => world.close());
 
@@ -203,12 +205,15 @@ Object.assign(requests, {
   createExport: () => ({ body: { dataset: "invoices" } }),
   getExport: async (org) => ({ exportId: (await made(org, "exports", { dataset: "invoices" })).id }),
 });
+Object.assign(requests, { listAuditEvents: () => ({}), getAccount: () => ({}), getReferrals: () => ({}) });
 const servedPaths = () => world.app._router.stack.filter((layer) => layer.route).flatMap(({ route }) =>
   Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path.replace(/:(\w+)/g, "{$1}")}`));
 const served = () => matrix.filter((row) => servedPaths().includes(`${row.method} ${row.path}`));
 
-const send = (row, { body, headers, ...ids }, token, orgId = a.id) => world.call(row.method,
-  row.path.replace(/{(\w+)}/g, (_all, name) => ({ orgId, ...ids })[name]), { token, body, headers });
+function send(row, { body, headers, ...ids }, who, orgId = a.id) {
+  const path = row.path.replace(/{(\w+)}/g, (_all, name) => ({ orgId, ...ids })[name]);
+  return who?.go ? who.go(row.method, path, { body, headers }) : world.call(row.method, path, { token: who, body, headers });
+}
 
 // Everything a refused request might have changed.
 const snapshot = async () => JSON.stringify(await Promise.all(
@@ -239,7 +244,7 @@ test("every served operation answers every caller as the matrix says", async () 
       cells += 1;
     }
   }
-  assert.equal(cells, 47 * 12);
+  assert.equal(cells, 50 * 13);
 });
 
 test("another organization's ID in the caller's own path is a 404", async () => {
@@ -290,6 +295,12 @@ test("refusals are logged with the person and the operation (SC-ORG-3.1)", async
   assert.equal(entry.userId, a.members.viewer.user.id);
 });
 
-test("staff_impersonating_owner", { todo: "needs the staff realm and back office (ADR-008); until then staff get 401" }, () => {
-  assert.fail("not built");
+// Whatever it is, and whether or not anyone thought of staff when it was written.
+test("no operation that changes something is open to staff who view as a member (SC-ADM-2.1)", () => {
+  const session = { view: {}, mfa: true, signedInAt: Date.now() / 1000 };
+  for (const { operation, method, staff_impersonating_owner: expected } of matrix) {
+    const answer = decide({ operation, role: "owner", session });
+    assert.equal(answer, expected === "allow" ? "allow" : "not_found", operation);
+    if (method !== "GET") assert.equal(answer, "not_found", operation);
+  }
 });

@@ -2,7 +2,9 @@
 import { createApp } from "./app.js";
 import { createApiTokens } from "./auth/api-tokens.js";
 import { createKeycloak } from "./auth/keycloak.js";
+import { createStaffTokenVerifier } from "./auth/staff-tokens.js";
 import { createTokenVerifier } from "./auth/tokens.js";
+import { signInWays } from "./auth/ways.js";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/database.js";
 import { createPaymentEvents } from "./db/payment-events.js";
@@ -31,6 +33,8 @@ const rateLimitStore = createRedisStore(config.redisUrl);
 const jobs = createPublisher(config.jobsRedisUrl);
 const apiTokens = createApiTokens({ ...config.apiTokens, audience: config.keycloak.audience });
 
+const verifyToken = createTokenVerifier(config.keycloak, keycloakHttp, apiTokens);
+
 const app = createApp({
   database,
   paymentEvents: createPaymentEvents(paymentsPool),
@@ -39,8 +43,12 @@ const app = createApp({
   files: createFileStore(config.files, filesHttp),
   jobs,
   keycloak: createKeycloak(config.keycloak, keycloakHttp),
-  verifyToken: createTokenVerifier(config.keycloak, keycloakHttp, apiTokens),
+  verifyToken,
   apiTokens,
+  sessionStore: rateLimitStore, // the same instance (ADR-004)
+  signInWays: signInWays(config, { verifyToken, verifyStaffToken: createStaffTokenVerifier(config.keycloak, keycloakHttp) }),
+  appUrl: config.appUrl,
+  staffEmailDomain: config.keycloak.staff.emailDomain,
   mailer: createMailer(config.mail),
   publicHttp: createPublicClient(),
   webhookSigningKey: config.webhookSigningKey,

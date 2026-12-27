@@ -85,6 +85,13 @@ spec:
               value: {{ .Values.keycloak.realm | quote }}
             - name: KEYCLOAK_SSO_REALM
               value: {{ .Values.keycloak.ssoRealm | quote }}
+            - name: KEYCLOAK_STAFF_REALM
+              value: {{ .Values.keycloak.staffRealm | quote }}
+            - name: STAFF_EMAIL_DOMAIN
+              value: {{ .Values.staffEmailDomain | quote }}
+            # The clients that sign people in with a browser.
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_WEB_CLIENT_SECRET" "keycloak-web-client-secret") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_STAFF_CLIENT_SECRET" "keycloak-staff-client-secret") | nindent 12 }}
             - name: KEYCLOAK_AUDIENCE
               value: {{ .Values.keycloak.audience | quote }}
             - name: KEYCLOAK_ADMIN_CLIENT_ID

@@ -19,6 +19,7 @@ jobs:
           - { name: api, folder: app/services/api }
           - { name: worker, folder: app/services/worker }
           - { name: renderer, folder: app/services/renderer }
+          - { name: web, folder: app/services/web }
           - { name: keycloak, folder: app/services/keycloak }
           - { name: payment-provider, folder: app/thirdparty/payment-provider }
           - { name: tax-provider, folder: app/thirdparty/tax-provider }

@@ -1,4 +1,5 @@
-// Counters in the `redis-sessions` instance (ADR-004), shared by every replica.
+// What is in the `redis-sessions` instance (ADR-004), shared by every replica: counters
+// for limits, and the sessions of people with a browser (auth/sessions.js).
 import { createClient } from "@redis/client";
 import { describeError, log } from "../log.js";
 
@@ -23,6 +24,19 @@ export function createRedisStore(url) {
     async hit(key, windowMs) {
       const [count, resetMs] = await client.eval(HIT, { keys: [key], arguments: [String(windowMs)] });
       return { count, resetMs };
+    },
+    get: (key) => client.get(key),
+    async set(key, value, ttlMs) {
+      await client.set(key, value, { expiration: { type: "PX", value: ttlMs } });
+    },
+    // Reads it and removes it in one step, so it can be used once.
+    take: (key) => client.getDel(key),
+    // Only if it's still there.
+    async touch(key, ttlMs) {
+      await client.pExpire(key, ttlMs);
+    },
+    async remove(key) {
+      await client.del(key);
     },
     close: () => client.destroy(),
   };

@@ -442,6 +442,7 @@ paths:
       operationId: listAuditEvents
       tags:
       - Organizations
+      description: So far, what Duebird's staff did in the organization. Members' own actions follow.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/cursor'
@@ -603,6 +604,69 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.signed_in
+  /v1/auth/sign-in:
+    get:
+      summary: Sign in with a browser
+      operationId: startSignIn
+      tags:
+      - Sign-in
+      description: Opened as a page, not called by script. Starts the authorization code flow with PKCE, and gives the browser a short-lived cookie that the answer has to match.
+      parameters:
+      - $ref: '#/components/parameters/organization'
+      security: []
+      responses:
+        '302':
+          description: To Keycloak's sign-in page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /v1/auth/callback:
+    get:
+      summary: Come back from Keycloak
+      operationId: finishSignIn
+      tags:
+      - Sign-in
+      description: Takes `state` and `code` from Keycloak. On success it sets the session cookie, under a new ID. Every failure leads to the same address, with `signin=failed`.
+      security: []
+      responses:
+        '302':
+          description: To the web app
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - anonymous
       x-rate-limit-class: public-auth
@@ -2512,13 +2576,75 @@ paths:
       - owner
       x-rate-limit-class: standard
       x-security-impact: true
+  /internal/staff/sign-in:
+    get:
+      summary: 'Staff: sign in'
+      operationId: startStaffSignIn
+      tags:
+      - Admin
+      description: Like startSignIn, at the staff realm, which accepts a passkey and nothing else.
+      security: []
+      responses:
+        '302':
+          description: To Keycloak's sign-in page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+  /internal/staff/callback:
+    get:
+      summary: 'Staff: come back from Keycloak'
+      operationId: finishStaffSignIn
+      tags:
+      - Admin
+      description: Like finishSignIn. The API checks for itself that the token is from the staff realm and that a passkey was used, and sets the staff cookie.
+      security: []
+      responses:
+        '302':
+          description: To the staff page
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - anonymous
+      x-rate-limit-class: public-auth
+      x-security-impact: true
+      x-audit-event: auth.signed_in
   /internal/admin/orgs:
     get:
       summary: 'Staff: search organizations'
       operationId: adminSearchOrgs
       tags:
       - Admin
-      description: Staff role is checked in the application on every request, independent of network routing.
+      description: Staff role is checked in the application on every request, independent of network routing. Finds organizations by
+        name or ID, never by person. `q` needs at least 2 characters.
       parameters:
       - $ref: '#/components/parameters/q'
       security:
@@ -2561,7 +2687,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Organization'
+                $ref: '#/components/schemas/AdminOrganization'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2601,6 +2727,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImpersonationSession'
+        '409':
+          description: This session already views the product as someone. End that first
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2638,6 +2766,67 @@ paths:
       x-rate-limit-class: standard
       x-security-impact: true
       x-audit-event: admin.impersonation_ended
+  /internal/admin/jobs:
+    get:
+      summary: 'Staff: background jobs that are waiting or failed'
+      operationId: adminListJobs
+      tags:
+      - Admin
+      description: 'Newest first, at most 100; failed ones for 7 days. Read-only: no operation stops, starts or cancels a job. Shows
+        no arguments, and of an error only its kind.'
+      security:
+      - staffSession: []
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AdminJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: admin.jobs_viewed
+  /internal/admin/logout:
+    post:
+      summary: 'Staff: sign out'
+      operationId: adminLogout
+      tags:
+      - Admin
+      description: Also ends impersonation.
+      security:
+      - staffSession: []
+      responses:
+        '204':
+          description: Signed out here and at Keycloak
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - staff
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-audit-event: auth.signed_out
 components:
   securitySchemes:
     session:
@@ -2821,6 +3010,13 @@ components:
         - -total
         - createdAt
         - -createdAt
+    organization:
+      name: organization
+      in: query
+      schema:
+        type: string
+        format: uuid
+      description: Sign in through this organization's own provider. Opens that organization only.
     expand:
       name: expand
       in: query
@@ -3041,6 +3237,9 @@ components:
           - $ref: '#/components/schemas/PublicUser'
           - type: 'null'
           description: Set when staff acted while impersonating this user
+        reason:
+          type: string
+          description: Why staff looked, in their own words. Set together with onBehalfOf
         target:
           type: string
         ip:
@@ -3907,6 +4106,53 @@ components:
           type: string
           minLength: 10
           maxLength: 500
+          description: The organization's owners can read this.
+    AdminOrganization:
+      allOf:
+      - $ref: '#/components/schemas/Organization'
+      - type: object
+        properties:
+          users:
+            type: array
+            description: Who can be impersonated here. No email addresses.
+            items:
+              type: object
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                displayName:
+                  type: string
+                role:
+                  $ref: '#/components/schemas/Role'
+    AdminJob:
+      type: object
+      properties:
+        job:
+          type: string
+          enum:
+          - send_invoice
+          - render_pdf
+          - refund
+          - send_reminder
+          - deliver_webhook
+          - run_report
+          - run_export
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+        attempts:
+          type: integer
+        error:
+          oneOf:
+          - type: string
+          - type: 'null'
+          description: The kind of error, never its text
+        requestedAt:
+          type: string
+          format: date-time
     ImpersonationSession:
       type: object
       properties:

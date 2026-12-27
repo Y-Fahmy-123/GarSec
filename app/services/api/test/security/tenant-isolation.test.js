@@ -97,7 +97,7 @@ test("a query with no filter still returns only the current organization", async
 
 test("a query with no organization set fails, including on a reused connection", async () => {
   for (const table of ["users", "organizations", "memberships", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "pay_links", "abuse_reports", "checkout_sessions", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys",
-    "attachments", "webhook_endpoints", "webhook_deliveries", "reminder_settings", "reminders", "reminder_messages", "reports", "report_runs", "exports"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
+    "attachments", "webhook_endpoints", "webhook_deliveries", "reminder_settings", "reminders", "reminder_messages", "audit_events", "referrals", "reports", "report_runs", "exports"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
 });
 
 test("A can't write into B, table by table", async () => {

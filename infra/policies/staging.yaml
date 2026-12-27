@@ -83,6 +83,24 @@ spec:
       ports:
         - { protocol: TCP, port: 8080 }
 ---
+# The only way in from outside: the edge's public door. Its other one, 9443, is for the staff
+# network, and nothing here opens it (ADR-008). On one machine, staff reach it with
+# `kubectl port-forward`. A real cluster names the VPN's addresses here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: outside-reaches-the-public-door
+  namespace: duebird-staging
+spec:
+  podSelector:
+    matchLabels: { app: edge }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 0.0.0.0/0 }
+      ports:
+        - { protocol: TCP, port: 8443 }
+---
 # Keycloak talks to Google, GitHub and organizations' identity providers; the API
 # reads those providers' metadata. The API and worker-money call the payment
 # provider, once it's a real one; worker-general calls the tax and SMS

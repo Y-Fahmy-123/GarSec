@@ -13,7 +13,7 @@ ready() { $KUBECTL rollout status -n "$NS" "$1" --timeout=5m; }
 
 case "${1:-}" in
   sleep)
-    for name in scheduler worker-general worker-money duebird-web renderer; do scale "deployment/$name" 0; done
+    for name in edge scheduler worker-general worker-money duebird-web renderer; do scale "deployment/$name" 0; done
     scale deployment/keycloak 0
     scale deployment/mailpit 0
     for name in files-gateway sms-provider tax-provider payment-provider redis-jobs redis-sessions; do scale "deployment/$name" 0; done
@@ -26,7 +26,7 @@ case "${1:-}" in
     scale statefulset/files 1; ready statefulset/files
     for name in files-gateway sms-provider tax-provider payment-provider redis-jobs redis-sessions; do scale "deployment/$name" 1; ready "deployment/$name"; done
     scale deployment/keycloak 1; ready deployment/keycloak
-    for name in renderer duebird-web worker-general worker-money scheduler; do scale "deployment/$name" 1; ready "deployment/$name"; done
+    for name in renderer duebird-web worker-general worker-money scheduler edge; do scale "deployment/$name" 1; ready "deployment/$name"; done
     ;;
   *) echo "usage: staging.sh sleep|wake" >&2; exit 2 ;;
 esac

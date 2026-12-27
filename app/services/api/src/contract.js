@@ -241,6 +241,15 @@ export const schemas = {
       to: { type: "string", format: "date" },
     },
   },
+  ImpersonationStart: {
+    type: "object",
+    required: ["userId", "reason"],
+    additionalProperties: false,
+    properties: {
+      userId: { type: "string", format: "uuid" },
+      reason: { type: "string", minLength: 10, maxLength: 500, description: "The organization's owners can read this." },
+    },
+  },
   BulkRequest: {
     type: "object",
     required: ["action", "invoiceIds"],
@@ -261,6 +270,7 @@ export const parameters = {
   invoiceSort: {
     name: "sort", schema: { type: "string", enum: ["dueDate", "-dueDate", "total", "-total", "createdAt", "-createdAt"] },
   },
+  organization: { name: "organization", schema: { type: "string", format: "uuid" } },
   expand: { name: "expand", schema: { type: "array", maxItems: 2, items: { type: "string", enum: ["customer", "createdBy"] } } },
 };
 

@@ -48,7 +48,28 @@ export function createKeycloak(config, http) {
     return user;
   }
 
+  // A client of ours, asking at a realm's own address for something that isn't administration.
+  const openId = ({ realm, id, secret }, path, fields) => http.request(`${config.url}/realms/${encodeURIComponent(realm)}/protocol/openid-connect/${path}`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: id, client_secret: secret, ...fields }).toString(),
+  });
+
   return {
+    // The last step of a sign-in with a browser: the code that came back, for tokens.
+    async exchangeCode({ client, code, verifier, callback }) {
+      const response = await openId(client, "token", { grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: callback });
+      if (response.status !== 200) throw new OutboundError("code_refused");
+      const { access_token: accessToken, refresh_token: refreshToken } = parse(response);
+      if (typeof accessToken !== "string") throw new OutboundError("unreadable_response");
+      return { accessToken, refreshToken };
+    },
+
+    // Ends that one session at Keycloak. One that is over already is fine.
+    async endSession({ client, refreshToken }) {
+      const { status } = await openId(client, "logout", { refresh_token: refreshToken ?? "" });
+      if (status !== 204 && status !== 400) throw new OutboundError("keycloak_refused");
+    },
+
     // Makes sure there is an account for this email, and never sets a password.
     // `verified`: the caller has just proved that they receive its mail. If
     // nobody had before, any password on it may be a stranger's and is removed

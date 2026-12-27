@@ -86,3 +86,6 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - **The worker checks a saved definition again before it uses it.** It may be months old, or changed by something other than the API (T-WRK-20).
 - **Queries run as `duebird_reader`,** a role that only reads. The worker's own role couldn't read customers' email addresses and phone numbers before, and still can't.
 - A file has at most 20 MB, because the worker holds it in memory. One that would be larger fails, with an alert. For an export, a shorter period helps.
+**Job dashboard (sprint 8, 2026-12-27)**
+
+- **It reads the database, not Celery.** See ADR-008. So there's still no result backend, and events and remote control stay off.

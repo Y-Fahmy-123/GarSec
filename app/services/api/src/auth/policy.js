@@ -13,58 +13,60 @@ const owners = ["owner"];
 // this needs a lower limit of its own for them (SC-RFD-1.4).
 // `viewersNeedMfa`: a viewer may put off setting up MFA, but then can't take data out
 // (SC-AUTH-1.2, RA-002).
+// `view`: staff who see the product as a member may do it too (SC-ADM-2.1). Whatever
+// doesn't say so is refused to them, so a new operation is, until someone decides.
 export const policy = {
-  getOrg: { roles: everyone },
+  getOrg: { roles: everyone, view: true },
   updateOrg: { roles: owners },
   uploadLogo: { roles: owners },
-  listMembers: { roles: everyone },
+  listMembers: { roles: everyone, view: true },
   updateMember: { roles: owners },
   removeMember: { roles: owners },
   createInvite: { roles: owners },
-  listAuditEvents: { roles: owners },
-  getSso: { roles: owners },
+  listAuditEvents: { roles: owners, view: true },
+  getSso: { roles: owners, view: true },
   putSso: { roles: owners, freshMfa: true },
   addSsoDomain: { roles: owners, freshMfa: true },
   verifySsoDomain: { roles: owners, freshMfa: true },
-  listCustomers: { roles: everyone, scope: "customers:read" },
+  listCustomers: { roles: everyone, view: true, scope: "customers:read" },
   createCustomer: { roles: bookkeepers, scope: "customers:write" },
-  getCustomer: { roles: everyone, scope: "customers:read" },
+  getCustomer: { roles: everyone, view: true, scope: "customers:read" },
   updateCustomer: { roles: bookkeepers, scope: "customers:write" },
   deleteCustomer: { roles: owners },
-  listInvoices: { roles: everyone, scope: "invoices:read" },
+  listInvoices: { roles: everyone, view: true, scope: "invoices:read" },
   createInvoice: { roles: bookkeepers, scope: "invoices:write" },
-  getInvoice: { roles: everyone, scope: "invoices:read" },
+  getInvoice: { roles: everyone, view: true, scope: "invoices:read" },
   updateInvoice: { roles: bookkeepers, scope: "invoices:write" },
   sendInvoice: { roles: bookkeepers, scope: "invoices:write" },
   voidInvoice: { roles: bookkeepers, scope: "invoices:write" },
   bulkInvoices: { roles: bookkeepers, scope: "invoices:write" },
-  getInvoicePdf: { roles: everyone, scope: "invoices:read" },
-  listAttachments: { roles: everyone, scope: "attachments:read" },
+  getInvoicePdf: { roles: everyone, view: true, scope: "invoices:read" },
+  listAttachments: { roles: everyone, view: true, scope: "attachments:read" },
   uploadAttachment: { roles: bookkeepers, scope: "attachments:write" },
-  getAttachment: { roles: everyone, scope: "attachments:read" },
+  getAttachment: { roles: everyone, view: true, scope: "attachments:read" },
   deleteAttachment: { roles: bookkeepers, scope: "attachments:write" },
-  listPayments: { roles: everyone, scope: "payments:read" },
+  listPayments: { roles: everyone, view: true, scope: "payments:read" },
   createRefund: { roles: bookkeepers, scope: "refunds:write", freshMfa: true },
   createCreditNote: { roles: bookkeepers, scope: "refunds:write" },
-  listCreditNotes: { roles: everyone, scope: "payments:read" },
-  listWebhookEndpoints: { roles: owners },
+  listCreditNotes: { roles: everyone, view: true, scope: "payments:read" },
+  listWebhookEndpoints: { roles: owners, view: true },
   createWebhookEndpoint: { roles: owners },
   deleteWebhookEndpoint: { roles: owners },
-  getReminderSettings: { roles: everyone },
+  getReminderSettings: { roles: everyone, view: true },
   putReminderSettings: { roles: bookkeepers },
   sendReminder: { roles: bookkeepers, scope: "invoices:write" },
-  listReports: { roles: everyone },
+  listReports: { roles: everyone, view: true },
   createReport: { roles: bookkeepers },
   updateReport: { roles: bookkeepers },
   deleteReport: { roles: bookkeepers },
-  getReportOutput: { roles: everyone },
-  listApiKeys: { roles: owners },
+  getReportOutput: { roles: everyone, view: true },
+  listApiKeys: { roles: owners, view: true },
   createApiKey: { roles: owners, freshMfa: true },
   revokeApiKey: { roles: owners },
   createExport: { roles: everyone, scope: "exports:create", viewersNeedMfa: true },
-  getExport: { roles: everyone, scope: "exports:create", viewersNeedMfa: true },
-  getAccount: { roles: owners },
-  getReferrals: { roles: owners },
+  getExport: { roles: everyone, view: true, scope: "exports:create", viewersNeedMfa: true },
+  getAccount: { roles: owners, view: true },
+  getReferrals: { roles: owners, view: true },
 };
 
 export const MFA_MAX_AGE_SECONDS = 10 * 60;
@@ -84,6 +86,7 @@ export function decide({ operation, role, session, now }) {
     return session.scopes.includes(rule.scope) ? "allow" : "not_found";
   }
   if (!rule || !rule.roles.includes(role)) return "not_found";
+  if (session?.view) return rule.view ? "allow" : "not_found";
   if (rule.freshMfa && !hasFreshMfa(session, now)) return "mfa_required";
   if (rule.viewersNeedMfa && role === "viewer" && session.mfa !== true) return "mfa_required";
   return "allow";

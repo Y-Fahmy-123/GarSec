@@ -22,7 +22,12 @@ export class InvalidTokenError extends Error {
 // The name of an organization's provider in the duebird-sso realm.
 export const providerAlias = (organizationPublicId) => `org-${organizationPublicId}`;
 
-export function createTokenVerifier({ url, audience, direct, sso }, http, apiTokens) {
+export const createTokenVerifier = ({ url, audience, direct, sso }, http, apiTokens) =>
+  createVerifier({ url, audience, realms: [[direct, readDirect], [sso, readSso]], apiTokens }, http);
+
+// `realms`: pairs of { realm, issuer } and what to read from that realm's tokens.
+// `apiTokens`: this API's own issuer, for whoever accepts those too.
+export function createVerifier({ url, audience, realms, apiTokens }, http) {
   const keysOf = ({ realm }) => createRemoteJWKSet(
     new URL(`${url}/realms/${encodeURIComponent(realm)}/protocol/openid-connect/certs`), {
       [customFetch]: async (target) => {
@@ -31,12 +36,9 @@ export function createTokenVerifier({ url, audience, direct, sso }, http, apiTok
       },
     });
   const person = { requiredClaims: ["sub", "exp", "iat", "auth_time"] };
-  const issuers = new Map([
-    [direct.issuer, { keys: keysOf(direct), rules: person, read: readPerson(readDirect) }],
-    [sso.issuer, { keys: keysOf(sso), rules: person, read: readPerson(readSso) }],
-    [apiTokens.issuer, { keys: apiTokens.keys, rules: { requiredClaims: ["sub", "exp", "iat"], typ: TOKEN_TYPE }, read: readApiToken }],
-  ]);
-  if (issuers.size !== 3) throw new Error("every issuer needs an address of its own");
+  const issuers = new Map(realms.map(([realm, read]) => [realm.issuer, { keys: keysOf(realm), rules: person, read: readPerson(read) }]));
+  if (apiTokens) issuers.set(apiTokens.issuer, { keys: apiTokens.keys, rules: { requiredClaims: ["sub", "exp", "iat"], typ: TOKEN_TYPE }, read: readApiToken });
+  if (issuers.size !== realms.length + (apiTokens ? 1 : 0)) throw new Error("every issuer needs an address of its own");
 
   // Resolves to who signed in and how:
   // { subject, email, signedInAt, mfa, provider }. `provider` is the public ID of

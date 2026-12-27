@@ -48,6 +48,20 @@ export function createCallerResolver({ database, domains }) {
     });
   }
 
+  // Staff who see the product as a member (ADR-008): that member's role, looked up now, in
+  // the one organization that was asked for, whatever else the person belongs to
+  // (SC-ADM-2.3). Over once the person is no longer a member.
+  const resolveView = ({ view: { organizationId, userPublicId } }) =>
+    database.withOrganization({ organizationId }, async ({ organization, members }) => {
+      const member = await members.findByPublicUser(userPublicId);
+      if (!member) throw new InvalidTokenError("no_longer_a_member");
+      const { publicId, name } = await organization.get();
+      const scope = { organizationId, organizationPublicId: publicId };
+      return {
+        user: { id: String(member.userId), publicId: member.userPublicId, email: member.email, displayName: member.displayName },
+        memberships: [Object.freeze({ ...scope, organizationName: name, role: member.role })], scope };
+    });
+
   // An API token opens the organization of its key and nothing else, and acts in the
   // name of whoever created the key. It has no role: its scopes decide (policy.js). A
   // key that was revoked or has expired takes its tokens with it at once.
@@ -69,6 +83,7 @@ export function createCallerResolver({ database, domains }) {
 
   const resolve = (session) => {
     if (isApiToken(session)) return resolveApiKey(session);
+    if (session.view) return resolveView(session);
     return session.provider ? resolveSso(session) : resolveDirect(session);
   };
 

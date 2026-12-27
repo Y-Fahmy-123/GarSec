@@ -11,6 +11,8 @@ KUBECTL="${KUBECTL:-kubectl}"
 : "${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD}"
 : "${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}"
 : "${KEYCLOAK_ADMIN_CLIENT_SECRET:?set KEYCLOAK_ADMIN_CLIENT_SECRET}"
+: "${KEYCLOAK_WEB_CLIENT_SECRET:?set KEYCLOAK_WEB_CLIENT_SECRET}"
+: "${KEYCLOAK_STAFF_CLIENT_SECRET:?set KEYCLOAK_STAFF_CLIENT_SECRET}"
 : "${DB_WORKER_PASSWORD:?set DB_WORKER_PASSWORD}"
 : "${DB_RECON_PASSWORD:?set DB_RECON_PASSWORD}"
 : "${DB_PAYMENTS_PASSWORD:?set DB_PAYMENTS_PASSWORD}"
@@ -53,6 +55,8 @@ $KUBECTL create secret generic duebird-app -n "$NS" \
   --from-literal=keycloak-db-password="$KEYCLOAK_DB_PASSWORD" \
   --from-literal=keycloak-admin-password="$KEYCLOAK_ADMIN_PASSWORD" \
   --from-literal=keycloak-admin-client-secret="$KEYCLOAK_ADMIN_CLIENT_SECRET" \
+  --from-literal=keycloak-web-client-secret="$KEYCLOAK_WEB_CLIENT_SECRET" \
+  --from-literal=keycloak-staff-client-secret="$KEYCLOAK_STAFF_CLIENT_SECRET" \
   --from-literal=db-worker-password="$DB_WORKER_PASSWORD" \
   --from-literal=db-recon-password="$DB_RECON_PASSWORD" \
   --from-literal=db-payments-password="$DB_PAYMENTS_PASSWORD" \

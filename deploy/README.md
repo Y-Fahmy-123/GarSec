@@ -5,7 +5,7 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 | Chart | Holds | Release |
 |---|---|---|
 | [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the file store and its gateway, the mock payment, tax and SMS providers | `duebird-data`, installed first |
-| [`duebird`](duebird/) | Database migrations, and the file store's setup, then the API, the two workers, the scheduler and the renderer | `duebird-api` |
+| [`duebird`](duebird/) | Database migrations, and the file store's setup, then the API, the edge with the pages, the two workers, the scheduler and the renderer | `duebird-api` |
 
 **Why two charts?** Migrations run as a Helm `pre-install` job, and Helm runs those before it creates anything else in the same chart. With PostgreSQL in that chart, the first install would wait for a database that doesn't exist yet. It also means that rolling back the API never touches the database.
 
@@ -85,13 +85,15 @@ It also needs a new `signing-key`: the old one was random text that nothing used
 
 ## Keycloak
 
-The image is our own, from [`app/services/keycloak`](../app/services/keycloak/). There are two realms in [`duebird-data/files/`](duebird-data/files/), also used by `app/compose.yaml`: `duebird` for people who sign in directly (password, emailed link, Google, GitHub), and `duebird-sso` for people whose organization's own provider vouches for them. In `duebird-sso` nobody has a password and no accounts are linked ([spike 4](../docs/02-design/spike-results/spike-4.md)).
+The image is our own, from [`app/services/keycloak`](../app/services/keycloak/). There are three realms in [`duebird-data/files/`](duebird-data/files/), also used by `app/compose.yaml`: `duebird` for people who sign in directly (password, emailed link, Google, GitHub), and `duebird-sso` for people whose organization's own provider vouches for them, and `duebird-staff` for staff (below). In `duebird-sso` nobody has a password and no accounts are linked ([spike 4](../docs/02-design/spike-results/spike-4.md)).
 
 The `duebird` realm locks an account for a while after 5 failed sign-ins (the login rate limit) and requires passwords of at least 12 characters.
 
 | Client | Kind | For |
 |---|---|---|
 | `duebird-spa` (both realms) | Public, authorization code with PKCE | The web app. Redirects only to the environment's `app.` address |
+| `duebird-web` (both customer realms) | Confidential, authorization code with PKCE | The API, signing members in with a browser. Comes back to `api.` only |
+| `duebird-admin` (`duebird-staff`) | The same | The API, signing staff in |
 | `duebird-api` | Every sign-in method off, no secret set | The audience of access tokens (`aud=duebird-api`). It can't get tokens itself |
 | `duebird-provisioner` (both realms) | Confidential, service account. `manage-users`, plus `manage-identity-providers` in `duebird-sso` | Accounts at signup and invite, ending sessions, and organizations' providers |
 
@@ -114,15 +116,46 @@ EOF
 
 - **`keycloak.issuer` and `keycloak.publicUrl` must agree** (they're in different charts). If they don't, the API refuses every token.
 - **Social sign-in is off by default.** Add the provider's client ID and secret with `make-secrets.sh`, and set `keycloak.googleLogin` or `keycloak.githubLogin`, before the first install. The address to register there is `https://auth.<...>/realms/duebird/broker/google/endpoint` (or `github`).
-- **The `auth.` and `app.` addresses aren't served yet.** That needs Caddy, which must also keep the admin console off the public address (SC-ADM-1.3).
+- **The console isn't on the public `auth.` address,** and neither are the `master` realm, the account pages and the staff realm (SC-ADM-1.3). Use the staff door.
 
 Mail lands in the namespace's own Mailpit. To read it: `kubectl port-forward -n duebird-staging svc/mailpit 8025`.
 
+## The edge
+
+`edge` ([`app/services/web`](../app/services/web/)) is the only way in from outside. It has two Services:
+
+| Service | For | Reached from |
+|---|---|---|
+| `edge` | Everyone: `app.`, `pay.`, `api.`, `auth.`, `files.` and `checkout.` | Anywhere, on port 8443 of the pod |
+| `edge-staff` | Staff: `/internal`, the staff page and all of Keycloak | The staff network. `infra/policies` lets nobody else in |
+
+**Never put `edge-staff` behind a public address.** On one machine, both are reached by `kubectl port-forward`, with the names in the hosts file:
+
+```bash
+kubectl port-forward -n duebird-staging svc/edge 443:443         # everyone's
+kubectl port-forward -n duebird-staging svc/edge-staff 443:443   # staff's, instead of the other
+```
+
+- **Its certificates are its own,** so a browser warns, and new ones are made after a restart. A public deployment needs real ones: take `local_certs` out of the Caddyfile and give `/data` a volume.
+- **`trustedProxies` is kind's whole pod network,** because the edge has no fixed address. With Calico it's `192.168.0.0/16`.
+- **It writes no access log,** so no pay token lands in one (SC-X.16). Before turning one on, mask them.
+
+**Upgrading an environment from before sprint 8** needs two new secrets, `KEYCLOAK_WEB_CLIENT_SECRET` and `KEYCLOAK_STAFF_CLIENT_SECRET`. Run `make-secrets.sh` with them and `kubectl apply -f infra/policies/` before the two charts. Keycloak then adds the realm `duebird-staff` by itself, but **not the client `duebird-web` to the two realms that exist**. Copy it there from the realm files, or sign-in with a browser fails.
+
+## Staff
+
+Nobody is staff until an administrator says so. In Keycloak's console, through the staff door:
+
+1. In the realm `duebird-staff`, add a user with a name and an email address in `staffEmailDomain`.
+2. Under Credentials, choose "Credential Reset", the action "Webauthn Register Passwordless", and send the email. The link in it leads to setting up a passkey, and works once.
+
+There's no other way in, also after a lost key: delete the old credential and send a new email. When someone leaves, disable the account **and** sign out their sessions. The API's own session can go on for up to 30 minutes without use, or 8 hours in total. Until that's automatic (P7), restarting `redis-sessions` ends it, along with everyone else's.
+
 ## Redis
 
-`redis-sessions` holds the rate-limit counters (ADR-004). The API's user, `duebird_api`, can touch `rl:*` keys only, and the default user is off. Counters are in memory only, so a restart resets them. While it's down or full, limited routes answer 503.
+`redis-sessions` holds the rate-limit counters and the sessions of people who signed in with a browser (ADR-004). The API's user, `duebird_api`, can touch only those, and the default user is off. They're in memory only, so a restart resets the counters and signs everyone out. While it's down or full, limited routes answer 503.
 
-**When Caddy is deployed, set `trustedProxies`** in the `duebird` chart to its address. Until then every visitor behind it shares one limit on signup and links. Signed-in people are counted one by one either way. The API refuses to start with a range that trusts everyone.
+**`trustedProxies` in the `duebird` chart names the edge.** Without it every visitor would share one limit on signup and links. Signed-in people are counted one by one either way. The API refuses to start with a range that trusts everyone.
 
 `redis-jobs` holds the job queues. Each service has its own user, limited to its own queue ([`redis-jobs.sh`](duebird-data/files/redis-jobs.sh)). It's in memory only: jobs name rows in PostgreSQL, so a sweep finds what a restart loses.
 
@@ -132,7 +165,6 @@ Mail lands in the namespace's own Mailpit. To read it: `kubectl port-forward -n 
 
 Alerts are log lines with `"alert": true`: refused and held payment events, differences found by reconciliation, reconciliation that hasn't finished for 26 hours, uncertain sends and abuse reports. **Nothing forwards them to a person yet** (P7).
 
-The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
 
 ## Webhooks and reminders
 
@@ -149,6 +181,8 @@ The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
 - **The file store holds logos, invoice PDFs, receipts, reports and exports,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
 - **Exports are deleted after 7 days and reports after 90,** by the store's own clean-up rules. The setup job sets them on every deploy.
 - **Only `files-gateway` faces outward,** as `files.` once Caddy is deployed. The store has its management functions on the same port, so never publish it directly.
+- **The file store holds logos, invoice PDFs and receipts,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
+- **Only `files-gateway` faces outward,** as `files.`, through the edge. The store has its management functions on the same port, so never publish it directly.
 - **The renderer needs its seccomp profile on the node,** or its pod doesn't start. `infra/setup.sh` puts it there. For a cluster that already exists:
 
 ```bash
@@ -204,4 +238,4 @@ Sprint 4, in a throwaway kind cluster (2026-12-27):
 | `worker-general` reaches the renderer and the API doesn't. For a few seconds after a worker pod starts, it's refused too, and the job is tried again | Confirmed |
 | The file store and its setup job run as the chart has them | Confirmed |
 
-**Not tested:** both charts installed as a whole since sprint 3. The workers, `redis-jobs`, the mock providers and the upgrade steps have been rendered and linted, and run in `app/compose.yaml`, but not in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address, because there's no Caddy yet.
+**Not tested:** both charts installed as a whole since sprint 3. The workers, `redis-jobs`, the mock providers and the upgrade steps have been rendered and linted, and run in `app/compose.yaml`, but not in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address.

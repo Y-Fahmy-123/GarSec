@@ -114,6 +114,7 @@ test("answers hold only fields in the contract", async () => {
       ["post", "/v1/orgs/{orgId}/api-keys", `${org}/api-keys`, { name: "Key", scopes: ["invoices:read"], expiresInDays: 1 }],
       ["get", "/v1/orgs/{orgId}/api-keys", `${org}/api-keys`],
       ["post", "/v1/orgs/{orgId}/exports", `${org}/exports`, { dataset: "customers" }],
+      ["get", "/v1/orgs/{orgId}/account", `${org}/account`], ["get", "/v1/orgs/{orgId}/referrals", `${org}/referrals`],
     ];
     for (const [i, [method, path, url, body]] of calls.entries()) {
       const sent = body?.headers ? body : { body }; // a form brings its own
@@ -121,6 +122,19 @@ test("answers hold only fields in the contract", async () => {
       const response = contract.paths[path][method].responses[status];
       assert.ok(response?.content, `${method} ${path} -> ${status}`);
       assertWithin(json, response.content["application/json"].schema, path);
+    }
+    const staff = await world.staffBrowser();
+    const admin = "/internal/admin/orgs/{orgId}";
+    const { json: { users: [user] } } = await staff.go("GET", `/internal/admin/orgs/${a.id}`);
+    for (const [method, path, url, body] of [
+      ["get", "/internal/admin/orgs", "/internal/admin/orgs?q=nile"], ["get", admin, `/internal/admin/orgs/${a.id}`], ["get", "/internal/admin/jobs", "/internal/admin/jobs"],
+      ["post", `${admin}/impersonate`, `/internal/admin/orgs/${a.id}/impersonate`, { userId: user.id, reason: "Ticket 42: a look" }],
+      ["get", "/v1/orgs/{orgId}/audit-events", `${org}/audit-events`],
+    ]) {
+      const { status, json } = await staff.go(method.toUpperCase(), url, { body });
+      assert.equal(status, 200, path);
+      assert.ok(!Array.isArray(json) || json.length > 0, path);
+      assertWithin(json, contract.paths[path][method].responses[200].content["application/json"].schema, path);
     }
   } finally {
     await world.close();

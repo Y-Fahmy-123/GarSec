@@ -1,7 +1,7 @@
 // A stand-in for Keycloak over real HTTP: each realm's keys and the admin calls
 // the API makes. test/e2e runs against the real one.
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 export const AUDIENCE = "duebird-api";
@@ -15,13 +15,15 @@ const read = async (req) => {
 
 export async function startKeycloak() {
   const realms = {};
-  for (const name of ["duebird", "duebird-sso"]) {
+  for (const name of ["duebird", "duebird-sso", "duebird-staff"]) {
     const { publicKey, privateKey } = await generateKeyPair("RS256");
     realms[name] = { publicKey, privateKey, jwk: { ...(await exportJWK(publicKey)), kid: `${name}-key`, alg: "RS256", use: "sig" } };
   }
   const users = new Map(); // email -> { subject, emailVerified, credentials, mailed }
   const providers = new Map(); // alias -> { ...provider, mappers }
   const signedOut = []; // [realm, subject]
+  const codes = new Map(); // code -> { realm, client, challenge, redirectUri, token }
+  const ended = []; // refresh tokens
   const state = { failWith: null, mailFails: false };
   let url;
   const issuerOf = (realm) => `${url}/realms/${realm}`;
@@ -80,10 +82,28 @@ export async function startKeycloak() {
     if (path === "/protocol/openid-connect/token") {
       const form = new URLSearchParams(await read(req));
       if (form.get("client_secret") !== "test") return [401, { error: "invalid_client" }];
+      if (form.get("grant_type") === "authorization_code") {
+        const code = codes.get(form.get("code"));
+        codes.delete(form.get("code"));
+        const challenge = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
+        const fits = code && code.realm === realm && code.client === form.get("client_id") && code.challenge === challenge && code.redirectUri === form.get("redirect_uri");
+        return fits ? [200, { access_token: code.token, refresh_token: `refresh-${form.get("code")}` }] : [400, { error: "invalid_grant" }];
+      }
       if (form.get("grant_type") === "client_credentials") return [200, { access_token: `admin-${realm}` }];
       return [400, { error: "unauthorized_client" }];
     }
+    if (path === "/protocol/openid-connect/logout") return ended.push(new URLSearchParams(await read(req)).get("refresh_token")), [204];
     return [404, {}];
+  }
+
+  // The person at the browser: takes the address that the API sent them to, signs in, and
+  // gets the address to go back to.
+  function approve(location, token) {
+    const asked = new URL(location);
+    const code = randomUUID();
+    const realm = /\/realms\/([^/]+)/.exec(asked.pathname)[1];
+    codes.set(code, { realm, client: asked.searchParams.get("client_id"), challenge: asked.searchParams.get("code_challenge"), redirectUri: asked.searchParams.get("redirect_uri"), token });
+    return `${asked.searchParams.get("redirect_uri")}?${new URLSearchParams({ state: asked.searchParams.get("state"), session_state: "x", iss: issuerOf(realm), code })}`;
   }
 
   const server = createServer(async (req, res) => {
@@ -98,9 +118,10 @@ export async function startKeycloak() {
     config: {
       url, audience: AUDIENCE, appUrl: "https://app.test",
       direct: { realm: "duebird", issuer: issuerOf("duebird") }, sso: { realm: "duebird-sso", issuer: issuerOf("duebird-sso") },
+      staff: { realm: "duebird-staff", issuer: issuerOf("duebird-staff"), audience: "duebird-admin", emailDomain: "duebird.test" },
       adminClientId: "duebird-provisioner", adminClientSecret: "test",
     },
-    issuer: issuerOf("duebird"), publicKey: realms.duebird.publicKey, sign, state, users, providers, signedOut,
+    issuer: issuerOf("duebird"), publicKey: realms.duebird.publicKey, sign, approve, state, users, providers, signedOut, ended,
     close: () => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }),
   };
 }

@@ -117,3 +117,56 @@ test("in the cluster, the renderer and the mock SMS provider answer worker-gener
     }
   }
 });
+
+// --- Sprint 8: staff and the edge ---
+
+test("the staff realm takes a passkey and nothing else, and nobody can let themselves in (SC-ADM-1.2)", async () => {
+  const realm = JSON.parse(await read("deploy/duebird-data/files/duebird-staff-realm.json"));
+  const flows = new Map(realm.authenticationFlows.map((flow) => [flow.alias, flow]));
+  const steps = (alias) => flows.get(alias).authenticationExecutions.flatMap((step) => (step.authenticatorFlow ? steps(step.flowAlias) : [step.authenticator]));
+  assert.deepEqual(steps(realm.browserFlow), ["conditional-level-of-authentication", "webauthn-authenticator-passwordless"]);
+  for (const flow of ["directGrantFlow", "registrationFlow", "resetCredentialsFlow", "firstBrokerLoginFlow"]) assert.deepEqual(steps(realm[flow]), ["deny-access-authenticator"], flow);
+  assert.deepEqual([realm.registrationAllowed, realm.resetPasswordAllowed, realm.rememberMe, realm.identityProviders], [false, false, false, undefined]);
+  assert.deepEqual([realm.webAuthnPolicyPasswordlessUserVerificationRequirement, realm.webAuthnPolicyPasswordlessRequireResidentKey], ["required", "Yes"]);
+  assert.deepEqual(realm.requiredActions.filter(({ enabled }) => enabled).map(({ alias }) => alias), ["webauthn-register-passwordless"]);
+  assert.deepEqual([realm.ssoSessionIdleTimeout, realm.ssoSessionMaxLifespan], [30 * 60, 8 * 60 * 60]);
+  const [client, ...others] = realm.clients;
+  assert.deepEqual([others, client.redirectUris, client.directAccessGrantsEnabled, client.serviceAccountsEnabled], [[], ["${DUEBIRD_API_URL}/internal/staff/callback"], false, false]);
+  assert.equal(realm.users, undefined); // no account comes with it, and the API has none there
+});
+
+test("the clients that sign people in come back to one address each, and only the API and Keycloak know their secrets", async () => {
+  for (const file of ["duebird-realm.json", "duebird-sso-realm.json"]) {
+    const { clients } = JSON.parse(await read(`deploy/duebird-data/files/${file}`));
+    const { redirectUris, publicClient, directAccessGrantsEnabled, attributes, secret } = clients.find(({ clientId }) => clientId === "duebird-web");
+    assert.deepEqual([redirectUris, publicClient, directAccessGrantsEnabled, attributes["pkce.code.challenge.method"], secret], [["${DUEBIRD_API_URL}/v1/auth/callback"], false, false, "S256", "${KEYCLOAK_WEB_CLIENT_SECRET}"]);
+  }
+  for (const name of ["KEYCLOAK_WEB_CLIENT_SECRET", "KEYCLOAK_STAFF_CLIENT_SECRET"]) {
+    assert.deepEqual(Object.keys(services).filter((service) => JSON.stringify(services[service].environment ?? {}).includes(`\${${name}`)).sort(), ["api", "keycloak"], name);
+  }
+});
+
+test("no environment has a job dashboard that isn't behind the staff check (SC-ADM-3.1)", async () => {
+  const files = ["app/compose.yaml", "deploy/duebird/values.yaml", "deploy/duebird/templates/workers.yaml", "deploy/duebird/templates/edge.yaml", "deploy/duebird-data/values.yaml", "app/services/worker/requirements.in", "app/services/web/Caddyfile"];
+  for (const file of files) assert.doesNotMatch(await read(file), /flower|celery.?exporter|rabbitmq.?management/i, file);
+  // Workers take no orders and send no events, so there would be nothing for one to work with.
+  assert.match(await read("app/services/worker/src/jobs.py"), /worker_enable_remote_control=False, worker_send_task_events=False/);
+});
+
+test("the staff door is on this machine only in development, and closed to the outside in the cluster (SC-ADM-1.3)", async () => {
+  for (const [name, { ports = [] }] of Object.entries(services)) for (const port of ports) assert.match(port, /^127\.0\.0\.1:/, name);
+  assert.deepEqual(services.web.ports, ["127.0.0.1:5173:8080", "127.0.0.1:5174:9090"]);
+  const chart = await read("deploy/duebird/templates/edge.yaml");
+  assert.doesNotMatch(chart, /LoadBalancer|NodePort|kind: Ingress|hostPort|secret/i);
+  for (const environment of ["staging", "prod"]) {
+    const policies = (await read(`infra/policies/${environment}.yaml`)).split(/^---$/m).map((text) => parse(text));
+    const fromOutside = policies.flatMap(({ spec }) => (spec.ingress ?? []).filter(({ from }) => from.some(({ ipBlock, namespaceSelector }) => ipBlock || namespaceSelector)).map(({ ports }) => [spec.podSelector.matchLabels, ports]));
+    assert.deepEqual(fromOutside, [[{ app: "edge" }, [{ protocol: "TCP", port: 8443 }]]], environment);
+  }
+});
+
+test("the API's user in Redis has counters and sessions, by the same rule everywhere", async () => {
+  const rule = (text) => /--user duebird_api on "?>\S+ (.*ping)/.exec(text)[1].replaceAll("\\", "").replaceAll('"', "");
+  const [compose, chart] = [rule(JSON.stringify(services.redis.command[2]).replaceAll('\\"', '"')), rule(await read("deploy/duebird-data/templates/redis-sessions.yaml"))];
+  for (const text of [compose, chart]) assert.deepEqual([text.match(/~\S+/g), text.includes("-@all"), /\+(keys|scan|config|flushall|@)/.test(text)], [["~rl:*", "~session:*", "~signin:*"], true, false]);
+});

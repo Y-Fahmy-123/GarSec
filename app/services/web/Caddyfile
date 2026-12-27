@@ -1,0 +1,164 @@
+# What the outside can reach (docs/02-design/architecture.md). Each host lets through what
+# is listed here, and answers 404 to the rest.
+#
+# There are two doors. The public one is for everyone. The staff one is another port, which
+# only the staff network can reach: a separate Service in the cluster, and in development a
+# port on this machine alone. Which door a request came through can't be claimed in a
+# header. It's the second layer for /internal, never the only one: the API checks for
+# itself (SC-ADM-1.1, ADR-008).
+#
+# Addresses come from the environment, with their scheme and the port listened on, such as
+# https://app.duebird.test:8443. A missing one stops the start.
+{
+	admin off
+	auto_https disable_redirects
+	local_certs
+	skip_install_trust
+	persist_config off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+		max_header_size 32KB
+	}
+}
+
+# For every answer, errors included (SC-WEB-1.2). `>` replaces what came from behind.
+(headers) {
+	header {
+		>Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		>X-Content-Type-Options nosniff
+		>Referrer-Policy no-referrer
+		-Server
+		-Via
+		-X-Powered-By
+	}
+}
+# For pages, which run their own scripts and nobody else's, and are framed by nobody.
+(pages) {
+	header {
+		>Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src {args[0]}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		>Cache-Control no-cache
+		>Permissions-Policy "camera=(), geolocation=(), microphone=(), payment=()"
+		>Cross-Origin-Opener-Policy same-origin
+	}
+}
+(nothing) {
+	handle {
+		header >Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		respond 404
+	}
+}
+(errors) {
+	handle_errors {
+		import headers
+		header >Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		respond "" {err.status_code}
+	}
+}
+(static) {
+	@{args[0]} path {args[2:]}
+	handle @{args[0]} {
+		import pages {args[1]}
+		root * /srv/{args[0]}
+		try_files {path} {path}.html
+		file_server
+	}
+}
+(app) {
+	import headers
+	import errors
+	# Where the API is, for the page's script.
+	handle /config.json {
+		header >Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		header Content-Type application/json
+		respond `{"api":"{$API_URL}"}`
+	}
+}
+
+# --- Everyone's door ---
+
+{$APP_ADDRESS} {
+	import app
+	import static app "'self' {$API_URL}" / /index.html /app.js /style.css
+	import nothing
+}
+
+# The payer's pages, and the part of the API they need, on one host: the API accepts no
+# other origin than the app's (SC-WEB-1.1).
+{$PAY_ADDRESS} {
+	import headers
+	import errors
+	@api path /v1/pay/* /v1/abuse-reports
+	handle @api {
+		reverse_proxy {$API_UPSTREAM}
+	}
+	import static pay 'self' /pay /pay/done /pay/cancelled /report /pay.js /report.js /style.css
+	import nothing
+}
+
+{$API_ADDRESS} {
+	import headers
+	import errors
+	handle /v1/* {
+		reverse_proxy {$API_UPSTREAM}
+	}
+	import nothing
+}
+
+# Keycloak's sign-in for customers. Not its console, the master realm, the account pages or
+# anything about staff (SC-ADM-1.3): only what is named here exists.
+{$AUTH_ADDRESS} {
+	import headers
+	import errors
+	@signin path_regexp ^/(realms/(duebird|duebird-sso)/(protocol/(openid-connect/(auth|token|certs|logout)(/[a-z-]+)*|saml)|login-actions/[a-z-]+|broker/[A-Za-z0-9-]+/(endpoint|login)(/[A-Za-z]+)*)|resources/[A-Za-z0-9._/-]+)$
+	handle @signin {
+		header >Content-Security-Policy "frame-src 'self'; object-src 'none'; frame-ancestors 'none'"
+		reverse_proxy {$KEYCLOAK_UPSTREAM}
+	}
+	import nothing
+}
+
+{$FILES_ADDRESS} {
+	import headers
+	import errors
+	reverse_proxy {$FILES_UPSTREAM}
+}
+
+# The mock payment provider's page. A real provider has its own.
+{$CHECKOUT_ADDRESS} {
+	import headers
+	import errors
+	@page path_regexp ^/checkout/[A-Za-z0-9_-]+(/pay)?$
+	handle @page {
+		reverse_proxy {$CHECKOUT_UPSTREAM}
+	}
+	import nothing
+}
+
+# --- The staff network's door ---
+
+{$STAFF_APP_ADDRESS} {
+	import app
+	import static staff "'self' {$API_URL}" /staff /staff.js
+	import static app "'self' {$API_URL}" / /index.html /app.js /style.css
+	import nothing
+}
+
+{$STAFF_API_ADDRESS} {
+	import headers
+	import errors
+	@api path /v1/* /internal/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM}
+	}
+	import nothing
+}
+
+{$STAFF_AUTH_ADDRESS} {
+	import headers
+	import errors
+	reverse_proxy {$KEYCLOAK_UPSTREAM}
+}

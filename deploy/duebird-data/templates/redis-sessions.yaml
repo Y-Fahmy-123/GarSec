@@ -37,14 +37,14 @@ spec:
         - name: redis
           image: {{ include "duebird-data.image" .Values.redis.image }}
           # The same access rules as app/compose.yaml: the API's user can touch
-          # rate-limit keys only, and the default user is off (ADR-004).
+          # counters and sessions only, and the default user is off (ADR-004).
           command:
             - sh
             - -c
             - >-
               exec redis-server --save "" --maxmemory {{ .Values.redis.maxMemory }} --maxmemory-policy noeviction
               --user default off
-              --user duebird_api on ">$REDIS_PASSWORD" "~rl:*" -@all +eval +incr +pexpire +pttl "+client|setinfo" +ping
+              --user duebird_api on ">$REDIS_PASSWORD" "~rl:*" "~session:*" "~signin:*" -@all +eval +incr +pexpire +pttl +get +set +getdel +del "+client|setinfo" +ping
           env:
             {{- include "duebird-data.secretEnv" (list "REDIS_PASSWORD" "redis-password") | nindent 12 }}
           ports:
