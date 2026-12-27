@@ -28,13 +28,13 @@ services:
 
   redis:
     image: redis:7-alpine
-    # The API's user can touch rate-limit keys only; the default user is off (ADR-004).
+    # The API's user can touch counters and sessions only; the default user is off (ADR-004).
     command:
       - sh
       - -c
       - >-
         exec redis-server --save "" --user default off
-        --user duebird_api on ">$$REDIS_PASSWORD" "~rl:*" -@all +eval +incr +pexpire +pttl +client\|setinfo +ping
+        --user duebird_api on ">$$REDIS_PASSWORD" "~rl:*" "~session:*" "~signin:*" -@all +eval +incr +pexpire +pttl +get +set +getdel +del +client\|setinfo +ping
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
     healthcheck:
@@ -184,7 +184,7 @@ services:
       DATABASE_PASSWORD: ${DB_WORKER_PASSWORD}
       JOBS_REDIS_HOST: redis-jobs
       JOBS_REDIS_PASSWORD: ${JOBS_GENERAL_PASSWORD}
-      PAY_URL: http://localhost:5173
+      PAY_URL: http://pay.localhost:5173
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_FROM: no-reply@duebird.test
@@ -267,7 +267,10 @@ services:
       KC_HEALTH_ENABLED: "true"
       # Fixes the issuer and the links in email to the address a browser uses.
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8081}
-      DUEBIRD_APP_URL: http://localhost:5173   # the web app, once there is one
+      DUEBIRD_APP_URL: http://localhost:5173
+      DUEBIRD_API_URL: http://localhost:${API_PORT:-8080}
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET:?set KEYCLOAK_WEB_CLIENT_SECRET in .env}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET:?set KEYCLOAK_STAFF_CLIENT_SECRET in .env}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_FROM: no-reply@duebird.test
@@ -275,6 +278,7 @@ services:
     volumes:
       - ../deploy/duebird-data/files/duebird-realm.json:/opt/keycloak/data/import/duebird-realm.json:ro
       - ../deploy/duebird-data/files/duebird-sso-realm.json:/opt/keycloak/data/import/duebird-sso-realm.json:ro
+      - ../deploy/duebird-data/files/duebird-staff-realm.json:/opt/keycloak/data/import/duebird-staff-realm.json:ro
     ports: ["127.0.0.1:${KEYCLOAK_PORT:-8081}:8080"]
     depends_on:
       mailpit: { condition: service_started }
@@ -325,10 +329,18 @@ services:
       KEYCLOAK_ISSUER: http://localhost:${KEYCLOAK_PORT:-8081}/realms/duebird
       KEYCLOAK_REALM: duebird
       KEYCLOAK_SSO_REALM: duebird-sso
+      KEYCLOAK_STAFF_REALM: duebird-staff
       KEYCLOAK_AUDIENCE: duebird-api
+      # The clients that sign people in with a browser.
+      KEYCLOAK_WEB_CLIENT_SECRET: ${KEYCLOAK_WEB_CLIENT_SECRET}
+      KEYCLOAK_STAFF_CLIENT_SECRET: ${KEYCLOAK_STAFF_CLIENT_SECRET}
+      # Every staff account has an address here, and nobody with one can be impersonated.
+      STAFF_EMAIL_DOMAIN: duebird.test
       KEYCLOAK_ADMIN_CLIENT_ID: duebird-provisioner
       KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
       APP_URL: http://localhost:5173
+      API_URL: http://localhost:${API_PORT:-8080}
+      PAY_URL: http://pay.localhost:5173
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_FROM: no-reply@duebird.test
@@ -343,6 +355,38 @@ services:
       redis: { condition: service_healthy }
       redis-jobs: { condition: service_healthy }
       keycloak: { condition: service_healthy }
+
+  # The pages, and the edge as the cluster has it. In development the API, Keycloak and the
+  # files gateway have ports of their own too. 5174 is the staff network's door: it's
+  # on this machine only, like every port here.
+  web:
+    build: services/web
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    environment:
+      APP_ADDRESS: http://localhost:8080
+      PAY_ADDRESS: http://pay.localhost:8080
+      API_ADDRESS: http://api.localhost:8080
+      AUTH_ADDRESS: http://auth.localhost:8080
+      FILES_ADDRESS: http://files.localhost:8080
+      CHECKOUT_ADDRESS: http://checkout.localhost:8080
+      STAFF_APP_ADDRESS: http://localhost:9090
+      STAFF_API_ADDRESS: http://api.localhost:9090
+      STAFF_AUTH_ADDRESS: http://auth.localhost:9090
+      API_URL: http://localhost:${API_PORT:-8080}
+      API_UPSTREAM: api:8080
+      KEYCLOAK_UPSTREAM: keycloak:8080
+      FILES_UPSTREAM: files-gateway:8080
+      CHECKOUT_UPSTREAM: payment-provider:8080
+    ports: ["127.0.0.1:5173:8080", "127.0.0.1:5174:9090"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "--header", "Host: localhost", "http://127.0.0.1:8080/"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      api: { condition: service_healthy }
 
 networks:
   default: {}

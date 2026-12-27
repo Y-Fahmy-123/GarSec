@@ -30,6 +30,17 @@ renderer:
     requests: { cpu: 50m, memory: 200Mi }
     limits:   { cpu: "1", memory: 700Mi }
 
+# The edge: the way in from outside, and the pages (app/services/web), by digest.
+web:
+  image:
+    repository: ""       # e.g. git.duebird.local/duebird/web
+    digest: ""
+  # Where payers go to pay: checkoutUrl below. Only the mock provider needs it.
+  checkoutUpstream: payment-provider:8080
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits:   { cpu: 500m, memory: 128Mi }
+
 service:
   port: 8080
 
@@ -75,7 +86,7 @@ files:
 # client IPs, except for signed-in people, who are counted themselves. While this is empty, the API counts the address that connects to
 # it, so everyone behind a proxy would share one limit. List the proxy only:
 # whatever is listed here can claim to be any client. The API refuses to start
-# if a range is larger than /8. Caddy goes here once it's deployed.
+# if a range is larger than /8. Set per environment.
 trustedProxies: ""
 
 keycloak:
@@ -83,12 +94,21 @@ keycloak:
   issuer: ""             # the public realm URL, set per environment
   realm: duebird
   ssoRealm: duebird-sso  # people who sign in through their organization's provider
+  staffRealm: duebird-staff
   audience: duebird-api
   adminClientId: duebird-provisioner
 
 # The web app's address, for links in email. Set per environment; the same as
 # keycloak.appUrl in the duebird-data chart.
 appUrl: ""
+
+# This API's own address, where Keycloak sends people back to. Set per environment; the same
+# as keycloak.apiUrl in the duebird-data chart.
+apiUrl: ""
+
+# Every staff account has an address in this domain. The API refuses staff without one, and
+# lets nobody with one be impersonated.
+staffEmailDomain: duebird.test
 
 # Where payers open an invoice, for links in email. Set per environment.
 payUrl: ""

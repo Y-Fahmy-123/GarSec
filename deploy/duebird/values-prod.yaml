@@ -1,6 +1,11 @@
 environment: prod
 replicas: 2
 appUrl: https://app.duebird.test
+apiUrl: https://api.duebird.test
+# The edge's pod has no fixed address, so this is kind's whole pod network. Every pod in the
+# namespace could claim to be any client, which only matters for limits that count
+# addresses. Pods of other namespaces can't reach the API (infra/policies).
+trustedProxies: 10.244.0.0/16
 keycloak:
   # keycloak.publicUrl in ../duebird-data/values-prod.yaml, plus /realms/duebird.
   issuer: https://auth.duebird.test/realms/duebird

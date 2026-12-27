@@ -67,6 +67,8 @@ spec:
             {{- include "duebird.secretEnv" (list "FILES_PASSWORD" "files-api-password") | nindent 12 }}
             # Endpoints' signing secrets are made from it, here and in worker-general.
             {{- include "duebird.secretEnv" (list "WEBHOOK_SIGNING_KEY" "webhook-signing-key") | nindent 12 }}
+            - name: API_URL
+              value: {{ required "apiUrl is required" .Values.apiUrl | quote }}
             - name: PAY_URL
               value: {{ required "payUrl is required" .Values.payUrl | quote }}
             - name: TRUSTED_PROXIES
@@ -81,6 +83,13 @@ spec:
               value: {{ .Values.keycloak.realm | quote }}
             - name: KEYCLOAK_SSO_REALM
               value: {{ .Values.keycloak.ssoRealm | quote }}
+            - name: KEYCLOAK_STAFF_REALM
+              value: {{ .Values.keycloak.staffRealm | quote }}
+            - name: STAFF_EMAIL_DOMAIN
+              value: {{ .Values.staffEmailDomain | quote }}
+            # The clients that sign people in with a browser.
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_WEB_CLIENT_SECRET" "keycloak-web-client-secret") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "KEYCLOAK_STAFF_CLIENT_SECRET" "keycloak-staff-client-secret") | nindent 12 }}
             - name: KEYCLOAK_AUDIENCE
               value: {{ .Values.keycloak.audience | quote }}
             - name: KEYCLOAK_ADMIN_CLIENT_ID

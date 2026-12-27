@@ -10,6 +10,7 @@ SIGNING_KEY="$(openssl rand -base64 48)" \
 POSTGRES_PASSWORD=... DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... \
 KEYCLOAK_DB_PASSWORD=... REDIS_PASSWORD=... \
 KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
+KEYCLOAK_WEB_CLIENT_SECRET=... KEYCLOAK_STAFF_CLIENT_SECRET=... \
 DB_WORKER_PASSWORD=... DB_RECON_PASSWORD=... DB_PAYMENTS_PASSWORD=... \
 JOBS_API_PASSWORD=... JOBS_GENERAL_PASSWORD=... JOBS_MONEY_PASSWORD=... JOBS_BEAT_PASSWORD=... \
 PAYMENT_CHECKOUT_KEY=... PAYMENT_PROVIDER_KEY=... PAYMENT_WEBHOOK_SECRET=... \
@@ -39,6 +40,7 @@ FILES_MASTER_KEY="$(openssl rand -base64 32)" \
 | `files-admin-password` | The file store, and the job that sets it up on each deploy. No running service receives it |
 | `files-master-key` | The file store: encrypts files on disk. **Keep a copy apart from the backups.** Without it the files can't be read, and changing it loses them |
 | `keycloak-admin-client-secret` | The API, as `duebird-provisioner`: users in the `duebird` realm, and users and providers in `duebird-sso` |
+| `keycloak-web-client-secret`, `keycloak-staff-client-secret` | The API and Keycloak: one for signing members in with a browser, one for staff. Each only turns a code that Keycloak gave out into a sign-in |
 | `keycloak-db-password` | Keycloak, for its own database |
 | `google-client-id`, `google-client-secret`, `github-client-id`, `github-client-secret` | Keycloak, for social sign-in. Optional |
 | `keycloak-admin-password` | Keycloak's own administrator. The API never receives it |

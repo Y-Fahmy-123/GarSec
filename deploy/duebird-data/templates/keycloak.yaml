@@ -76,6 +76,10 @@ spec:
             # Read by the realm file.
             - name: DUEBIRD_APP_URL
               value: {{ required "keycloak.appUrl is required" .Values.keycloak.appUrl | quote }}
+            - name: DUEBIRD_API_URL
+              value: {{ required "keycloak.apiUrl is required" .Values.keycloak.apiUrl | quote }}
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_WEB_CLIENT_SECRET" "keycloak-web-client-secret") | nindent 12 }}
+            {{- include "duebird-data.secretEnv" (list "KEYCLOAK_STAFF_CLIENT_SECRET" "keycloak-staff-client-secret") | nindent 12 }}
             - { name: GOOGLE_LOGIN_ENABLED, value: {{ .Values.keycloak.googleLogin | quote }} }
             - { name: GITHUB_LOGIN_ENABLED, value: {{ .Values.keycloak.githubLogin | quote }} }
             {{- range $name := list "google-client-id" "google-client-secret" "github-client-id" "github-client-secret" }}
