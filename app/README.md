@@ -5,13 +5,14 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, sprint 4: logos and invoice PDFs, sprint 5: refunds and credit notes, and sprint 6: attachments, webhook endpoints and reminders.
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, sprint 4: logos and invoice PDFs, sprint 5: refunds and credit notes, sprint 6: attachments, webhook endpoints and reminders, and sprint 8: the staff back office, sign-in with a browser, and plans and referrals.
 - [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices and reminders, asks for tax, makes PDFs and delivers webhooks, `worker-money` makes refunds and reconciles payments, and a scheduler.
+- [`services/web`](services/web/) — the edge and the pages: the web app's shell, the payer's and report pages, and the staff page.
 - [`services/renderer`](services/renderer/) — HTML in, PDF out, with no secrets and no network.
 - [`thirdparty/payment-provider`](thirdparty/payment-provider/) — a mock payment provider. No cards, no money. [`tax-provider`](thirdparty/tax-provider/) and [`sms-provider`](thirdparty/sms-provider/) are mocks too, and can play a bad vendor.
 - `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
 - `compose.yaml` — the API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local use and `make e2e`.
-- `Makefile` — `make install|test|image SERVICE=api` (or `SERVICE=worker` and `SERVICE=renderer`, whose tests need Docker), `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
+- `Makefile` — `make install|test|image SERVICE=api` (or `SERVICE=worker`, `SERVICE=renderer` and `SERVICE=web`, whose tests need Docker), `make image SERVICE=keycloak`, `make e2e`. CI runs these, so you run what CI runs.
 
 ## Paved roads
 
@@ -38,6 +39,10 @@ Every feature uses these. `make test` fails if code goes around them.
 | Raise an alert | `log(event, { alert: true, … })` | IDs and outcomes only |
 | Know who is calling | `authenticate` in `src/auth/`, then `req.caller` | Never take the organization from the request |
 | Decide who may do it | `authorize("<operationId>")`, then `req.membership` | The rules are in `src/auth/policy.js` and must match `authorization-matrix.csv` |
+| Let staff see something | A route under `/internal/admin`, in `src/staff/` | `requireStaff` runs for all of them. Record it in the same transaction, or show nothing. Staff change no customer's data |
+| Let staff see it as a member | `view: true` in `src/auth/policy.js` | Only for operations that change nothing. Without it, impersonation gets a 404 |
+| Know a browser again | `createSessions` in `src/auth/` | A random ID in a `__Host-` cookie, everything else in Redis. Changes need the web app's own `Origin` |
+| Serve a page or a new path to the outside | `services/web` | What the Caddyfile doesn't list is a 404 |
 | Limit a route | `limit("<class>")` in `src/ratelimit/`, first on the route | Must be the route's `x-rate-limit-class`. `standard` counts the person. `sensitive`, `expensive` and `costly` count the organization: `limitOrganization`, after `authorize` |
 | Validate a body | `validateBody` in `src/contract.js` | The schema must match `api/openapi.yaml` |
 | Validate a query | `validateQuery` in `src/contract.js`, then `req.filters` | Same. Parameters the contract doesn't name are refused |
@@ -58,7 +63,7 @@ To try a payment, start the rest too: `docker compose up -d --build --wait`. The
 
 Mail arrives in Mailpit at <http://localhost:8025>. Nothing is created until the token is used. Then Keycloak emails a second link, for choosing a password.
 
-People sign in at Keycloak through the authorization code flow, never through the API. The web app that does this comes later; its client, `duebird-spa`, is already in the realm. Until then, `make e2e` plays the browser. The same tests run against a cluster: see `services/api/test/support/environment.js`.
+People sign in at Keycloak through the authorization code flow, never through the API. Open <http://localhost:5173> and choose "Sign in": the API starts the flow, and the browser gets a session cookie at the end. `make e2e` plays the browser. The same tests run against a cluster: see `services/api/test/support/environment.js`.
 
 ## Branches
 

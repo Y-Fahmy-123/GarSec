@@ -77,3 +77,12 @@ Duebird needs password sign-in, MFA, magic links, enterprise SSO with tenants' o
 - Signup sets no password. The owner chooses one through Keycloak after verifying, or signs in by link.
 - Until the web app's session cookie exists, the API takes Keycloak's access tokens. Ending someone's access works by sign-in time: `users.sessions_ended_at` makes the API refuse every token from an earlier sign-in, and the API also ends the person's Keycloak sessions.
 - There's no scheduler yet, so the weekly domain check runs at the first SSO sign-in after a week.
+
+**In sprint 8 (2026-12-27)**
+
+- **The session cookie exists.** The API itself runs the code flow with PKCE, as the confidential client `duebird-web`, and the browser never sees a token. What comes back has to match a short-lived cookie, so nobody can be signed in to someone else's account by a link (T-IDN-27).
+- **Redis holds sessions under the hash of their ID,** next to the counters. A Redis restart signs everyone out.
+- **A cookie changes nothing without the web app's own `Origin`.** `SameSite=Lax` isn't enough alone, because `pay.` and `files.` belong to the same site.
+- **The staff realm accepts a passkey and nothing else,** every time: no password, no code, no email link, and no open Keycloak session to go on with. The key has to check the person too (PIN or fingerprint). An administrator makes the account, and its first email leads to setting up the passkey.
+- **Access tokens from `duebird-spa` still work** as before. The end-to-end tests use them.
+- **Not built:** the list of one's own sessions (`listSessions`, `endSession`), and asking for a fresh MFA check from the web app. The API still wants one for refunds and settings.

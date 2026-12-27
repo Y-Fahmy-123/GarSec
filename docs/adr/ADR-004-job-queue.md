@@ -79,3 +79,7 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - **8 attempts, over about two days:** after 1, 4, 16, 64, 256 and 1,024 minutes, then a day. Each has the same event ID and body, and a new timestamp and signature.
 - **An SMS that got no clear answer isn't sent again right away.** Ten minutes later the worker asks the provider whether it arrived, and sends it again only if it didn't. The old pay link keeps working, because it may be on someone's phone.
 - **A reminder from the schedule is made once for each step,** by a unique index. A step counts for 3 days, so an outage is made up for, and turning the schedule on doesn't write to everyone who was ever late.
+
+**Job dashboard (sprint 8, 2026-12-27)**
+
+- **It reads the database, not Celery.** See ADR-008. So there's still no result backend, and events and remote control stay off.
