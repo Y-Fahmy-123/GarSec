@@ -152,6 +152,39 @@ export const schemas = {
       reason: { type: "string", minLength: 3, maxLength: 500 },
     },
   },
+  WebhookEndpointCreate: {
+    type: "object",
+    required: ["url", "events"],
+    additionalProperties: false,
+    properties: {
+      url: { type: "string", format: "uri", pattern: "^https://", maxLength: 2000 },
+      events: {
+        type: "array", minItems: 1, uniqueItems: true,
+        items: { type: "string", enum: ["invoice.sent", "invoice.paid", "invoice.voided", "payment.refunded", "credit_note.issued"] },
+      },
+    },
+  },
+  ReminderSettings: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      enabled: { type: "boolean" },
+      daysAfterDue: { type: "array", maxItems: 5, items: { type: "integer", minimum: 1, maximum: 90 } },
+      channels: { type: "array", uniqueItems: true, items: { type: "string", enum: ["email", "sms"] } },
+    },
+  },
+  ReminderRequest: {
+    type: "object",
+    required: ["channels"],
+    additionalProperties: false,
+    properties: {
+      channels: { type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["email", "sms"] } },
+      extraRecipients: {
+        type: "array", maxItems: 3, uniqueItems: true, description: "Additional phone numbers or emails at the customer, at most 3",
+        items: { type: "string", maxLength: 254 },
+      },
+    },
+  },
   BulkRequest: {
     type: "object",
     required: ["action", "invoiceIds"],
@@ -193,6 +226,10 @@ export function createValidator(schemaName) {
   const validate = ajv.compile({ $ref: `contract#/components/schemas/${schemaName}` });
   return (value) => validate(value) && !hasNul(value);
 }
+
+// The same rules as for a customer's own email and phone.
+export const isEmail = ajv.compile(schemas.CustomerWrite.properties.email);
+export const isPhone = ajv.compile(schemas.CustomerWrite.properties.phone);
 
 export function validateBody(schemaName) {
   const isValid = createValidator(schemaName);

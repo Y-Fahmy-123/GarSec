@@ -48,7 +48,7 @@ export async function startWorld({
   const stored = new Map(); // key -> { body, type }: the file store's content
   const state = { mailFails: false, jobsFail: false };
   // The mock provider itself, delivering its events to this API.
-  const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret"].map((name) => [name, randomBytes(24).toString("hex")]));
+  const secrets = Object.fromEntries(["checkoutKey", "secretKey", "webhookSecret", "webhookSigningKey"].map((name) => [name, randomBytes(24).toString("hex")]));
   let base;
   const providerOrigin = () => `http://127.0.0.1:${mock.server.address().port}`;
   const mock = createMockProvider({
@@ -71,8 +71,10 @@ export async function startWorld({
       ...createFileStore({ url: "http://files", publicUrl: FILES, bucket: "duebird", accessKey: "duebird-api", secretKey: "files-secret" }, {
         async request(target, { method, body, headers }) {
           if (state.filesFail) throw new OutboundError("request_failed");
-          if (method !== "PUT") throw new Error("the API only adds files");
-          stored.set(new URL(target).pathname, { body, type: headers["content-type"] });
+          const { pathname } = new URL(target);
+          if (method === "DELETE") return { status: stored.delete(pathname) ? 204 : 404 };
+          if (method !== "PUT") throw new Error("the API only adds and deletes files");
+          stored.set(pathname, { body, type: headers["content-type"] });
           return { status: 200 };
         } }),
     },
@@ -86,6 +88,7 @@ export async function startWorld({
     verifyToken: wrapVerifyToken(createTokenVerifier(keycloak.config, http)),
     mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice"), moneyNotice: deliver("moneyNotice") },
     publicHttp,
+    webhookSigningKey: secrets.webhookSigningKey,
     resolveTxt: async (name) => {
       const value = dns.get(name);
       if (value instanceof Error) throw value;
@@ -245,6 +248,14 @@ export async function startWorld({
 
 export const invoiceFields = (customerId) => ({
   customerId, dueDate: "2027-01-31", lineItems: [{ description: "Logo design", quantity: 2, unitAmount: 1250 }] });
+
+// A file as a browser's form sends it. `parts`: [field, name or null, content] each.
+export function form(parts, boundary = "test-boundary") {
+  const body = Buffer.concat([...parts.flatMap(([field, name, content, type = "application/octet-stream"]) => [
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${field}"${name === null ? "" : `; filename="${name}"\r\nContent-Type: ${type}`}\r\n\r\n`),
+    Buffer.from(content), Buffer.from("\r\n")]), Buffer.from(`--${boundary}--\r\n`)]);
+  return { body, headers: { "content-type": `multipart/form-data; boundary=${boundary}` } };
+}
 
 export const samlSettings = (extra = {}) => ({
   protocol: "saml", issuer: `https://idp.example/${randomUUID()}`, signOnUrl: "https://idp.example/sso", certificate: CERTIFICATE, ...extra });

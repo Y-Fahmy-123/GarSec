@@ -7,8 +7,8 @@ import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { decide, policy } from "../../src/auth/policy.js";
 import { seconds } from "../support/keycloak.js";
-import { PNG } from "../support/images.js";
-import { invoiceFields, samlSettings, startWorld } from "../support/world.js";
+import { pdf, PNG } from "../support/images.js";
+import { form, invoiceFields, samlSettings, startWorld } from "../support/world.js";
 
 const root = new URL("../../../../../", import.meta.url);
 const contract = parse(await readFile(new URL("api/openapi.yaml", root), "utf8"));
@@ -128,6 +128,32 @@ const requests = {
   listCreditNotes: () => ({}),
   bulkInvoices: async (org) => ({ body: { action: "void", invoiceIds: [(await world.addInvoice(org)).id] } }),
 };
+const upload = () => form([["file", "receipt.pdf", pdf()]]);
+const attachmentOf = async (org) => {
+  const { id } = await world.addInvoice(org);
+  const { json } = await world.call("POST", `/v1/orgs/${org.id}/invoices/${id}/attachments`, { token: await world.signIn(org.owner), ...upload() });
+  return { attachmentId: json.id };
+};
+const endpoint = { url: "https://1.1.1.1/hook", events: ["invoice.paid"] };
+Object.assign(requests, {
+  uploadAttachment: async (org) => ({ invoiceId: (await world.addInvoice(org)).id, ...upload() }),
+  getAttachment: attachmentOf,
+  deleteAttachment: attachmentOf,
+  listWebhookEndpoints: () => ({}),
+  createWebhookEndpoint: () => ({ body: endpoint }),
+  deleteWebhookEndpoint: async (org) => {
+    await world.db.inspect("UPDATE webhook_endpoints SET status = 'deleted'"); // room for one more
+    const { json } = await world.call("POST", `/v1/orgs/${org.id}/webhook-endpoints`, { token: await world.signIn(org.owner), body: endpoint });
+    return { endpointId: json.id };
+  },
+  getReminderSettings: () => ({}),
+  putReminderSettings: (org, i) => ({ body: { enabled: true, daysAfterDue: [1 + (i % 90)], channels: ["email"] } }),
+  sendReminder: async (org) => {
+    const { id } = await world.addInvoice(org, { customerId: (await world.addCustomer(org, { email: "payer@x.test" })).id });
+    await world.issue(id);
+    return { invoiceId: id, body: { channels: ["email"] } };
+  },
+});
 const servedPaths = () => world.app._router.stack.filter((layer) => layer.route).flatMap(({ route }) =>
   Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path.replace(/:(\w+)/g, "{$1}")}`));
 const served = () => matrix.filter((row) => servedPaths().includes(`${row.method} ${row.path}`));
@@ -137,10 +163,11 @@ const send = (row, { body, headers, ...ids }, token, orgId = a.id) => world.call
 
 // Everything a refused request might have changed.
 const snapshot = async () => JSON.stringify(await Promise.all(
-  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
+  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys",
+    "attachments", "webhook_endpoints", "reminder_settings", "reminders", "reminder_messages"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
 
 function assertCell(res, expected, label) {
-  if (expected === "allow") return assert.ok(res.status >= 200 && res.status < 300, `${label}: ${res.status} ${res.text}`);
+  if (expected === "allow") return assert.ok(res.status >= 200 && res.status <= 302, `${label}: ${res.status} ${res.text}`);
   const [status, code] = expected.split(" ");
   assert.equal(res.status, Number(status), `${label}: ${res.text}`);
   if (code) assert.equal(res.json.code, code, label);
@@ -165,7 +192,7 @@ test("every served operation answers every caller as the matrix says", async () 
       cells += 1;
     }
   }
-  assert.equal(cells, 26 * 12);
+  assert.equal(cells, 35 * 12);
 });
 
 test("another organization's ID in the caller's own path is a 404", async () => {

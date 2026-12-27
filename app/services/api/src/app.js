@@ -6,6 +6,7 @@ import { isApiToken } from "./auth/policy.js";
 import { createValidator, refuseBody, requireIdempotencyKey, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
+import { createAttachments, MAX_UPLOAD_BYTES } from "./files/attachments.js";
 import { createDocuments } from "./files/documents.js";
 import { OutboundError } from "./http/safe-client.js";
 import { createCreditNotes } from "./invoices/credit-notes.js";
@@ -18,14 +19,16 @@ import { createPaymentEventHandler } from "./payments/events.js";
 import { createPayPage } from "./payments/pay-page.js";
 import { createRefunds } from "./payments/refunds.js";
 import { createRateLimiter } from "./ratelimit/limiter.js";
+import { createReminders } from "./reminders/reminders.js";
 import { createDomains } from "./sso/domains.js";
 import { createSsoSettings } from "./sso/settings.js";
+import { createWebhookEndpoints } from "./webhooks/endpoints.js";
 
 const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
 // Routes are matched exactly: case and trailing slash count (SC-X.15).
 export function createApp({
-  database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, mailer, publicHttp, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
+  database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, mailer, publicHttp, webhookSigningKey, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
   decide, taxRate, log = defaultLog, version = "dev", environment = "local",
 } = {}) {
   const app = express();
@@ -55,6 +58,9 @@ export function createApp({
   const creditNotes = createCreditNotes({ database, payPage, tellOwners, log });
   const refunds = createRefunds({ database, tellOwners, log });
   const sending = createSending({ database, jobs, log });
+  const attachments = createAttachments({ database, files, log });
+  const webhookEndpoints = createWebhookEndpoints({ database, publicHttp, signingKey: webhookSigningKey, log });
+  const reminders = createReminders({ database, jobs, log });
   const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
   const { identify, authenticate, authorize, authorizeGrant } = createAuth({
     verifyToken, resolveCaller: createCallerResolver({ database, domains }), log, decide,
@@ -219,6 +225,47 @@ export function createApp({
   app.get("/v1/orgs/:orgId/invoices/:invoiceId/pdf", ...inOrganization("getInvoicePdf"), handle(async (req, res) => {
     sendPdf(res, await documents.invoicePdf({ membership: req.membership, invoiceId: req.params.invoiceId }, req.id));
   }));
+
+  // The limit counts the organization, and before the body is read.
+  app.post("/v1/orgs/:orgId/invoices/:invoiceId/attachments", ...inOrganization("uploadAttachment"), limitOrganization("expensive"),
+    express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES, inflate: false }), handle(async (req, res) => {
+      res.status(201).json(await attachments.upload({
+        membership: req.membership, invoiceId: req.params.invoiceId, form: req.body, contentType: req.get("content-type"), uploader: req.caller.user }, req.id));
+    }));
+  app.get("/v1/orgs/:orgId/attachments/:attachmentId", ...inOrganization("getAttachment"), handle(async (req, res) => {
+    const link = await attachments.link({ membership: req.membership, attachmentId: req.params.attachmentId });
+    res.set("x-content-type-options", "nosniff").set("location", link).status(302).end();
+  }));
+  app.delete("/v1/orgs/:orgId/attachments/:attachmentId", ...inOrganization("deleteAttachment"), handle(async (req, res) => {
+    await attachments.remove({ membership: req.membership, attachmentId: req.params.attachmentId, actor: actor(req) }, req.id);
+    res.status(204).end();
+  }));
+
+  app.get("/v1/orgs/:orgId/webhook-endpoints", ...inOrganization("listWebhookEndpoints"), handle(async (req, res) => {
+    res.json(await webhookEndpoints.list(req));
+  }));
+  app.post("/v1/orgs/:orgId/webhook-endpoints", ...sensitive("createWebhookEndpoint"), json, validateBody("WebhookEndpointCreate"),
+    handle(async (req, res) => {
+      res.status(201).json(await webhookEndpoints.create({ membership: req.membership, fields: req.body, creator: req.caller.user }, req.id));
+    }));
+  app.delete("/v1/orgs/:orgId/webhook-endpoints/:endpointId", ...inOrganization("deleteWebhookEndpoint"), handle(async (req, res) => {
+    await webhookEndpoints.remove({ membership: req.membership, endpointId: req.params.endpointId, actor: actor(req) }, req.id);
+    res.status(204).end();
+  }));
+
+  app.get("/v1/orgs/:orgId/reminder-settings", ...inOrganization("getReminderSettings"), handle(async (req, res) => {
+    res.json(await reminders.settings(req));
+  }));
+  app.put("/v1/orgs/:orgId/reminder-settings", ...inOrganization("putReminderSettings"), json, validateBody("ReminderSettings"),
+    handle(async (req, res) => {
+      res.json(await reminders.saveSettings({ membership: req.membership, fields: req.body, actor: actor(req) }, req.id));
+    }));
+  // Counts the organization, never an address (SC-REM-2.2).
+  app.post("/v1/orgs/:orgId/invoices/:invoiceId/reminders", ...inOrganization("sendReminder"), limitOrganization("costly"), json,
+    validateBody("ReminderRequest"), handle(async (req, res) => {
+      await reminders.send({ membership: req.membership, invoiceId: req.params.invoiceId, fields: req.body, sender: req.caller.user }, req.id);
+      res.status(202).end();
+    }));
 
   // For payers, who have a link and no account (PAY-1).
   const payer = [limit("public-auth"), validateQuery(), refuseBody];

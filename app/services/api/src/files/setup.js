@@ -9,9 +9,10 @@ import { createSafeClient } from "../http/safe-client.js";
 import { describeError, log } from "../log.js";
 import { signedHeaders } from "./signature.js";
 
-// Neither can delete, list or replace the other's files.
+// Neither can list files, or replace the other's. Only receipts can be deleted: people
+// ask for that, and no clean-up rule can tell which one they mean.
 const ACCOUNTS = [
-  { name: "duebird-api", read: ["logos/*", "pdfs/*"], write: ["logos/*"] },
+  { name: "duebird-api", read: ["logos/*", "pdfs/*", "receipts/*"], write: ["logos/*", "receipts/*"], remove: ["receipts/*"] },
   { name: "duebird-worker", read: ["logos/*"], write: ["pdfs/*"] },
 ];
 const ENCRYPTION = '<ServerSideEncryptionConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ApplyServerSideEncryptionByDefault>'
@@ -26,10 +27,11 @@ export async function setUpFiles({ url, bucket, adminUser, adminPassword, passwo
   }
   await call(`/${bucket}`, { allow: [200, 409] }); // 409: it's already there
   await call(`/${bucket}?encryption=`, { body: ENCRYPTION, headers: { "content-md5": createHash("md5").update(ENCRYPTION).digest("base64") } });
-  for (const { name, read, write } of ACCOUNTS) {
+  for (const { name, read, write, remove } of ACCOUNTS) {
     const allow = (Action, paths) => ({ Effect: "Allow", Action: [Action], Resource: paths.map((path) => `arn:aws:s3:::${bucket}/${path}`) });
     await call(`/rustfs/admin/v3/add-canned-policy?name=${name}`, {
-      body: JSON.stringify({ Version: "2012-10-17", Statement: [allow("s3:GetObject", read), allow("s3:PutObject", write)] }) });
+      body: JSON.stringify({ Version: "2012-10-17", Statement: [
+        allow("s3:GetObject", read), allow("s3:PutObject", write), ...(remove ? [allow("s3:DeleteObject", remove)] : [])] }) });
     await call(`/rustfs/admin/v3/add-user?accessKey=${name}`, { body: JSON.stringify({ secretKey: passwords[name], status: "enabled" }) });
     await call(`/rustfs/admin/v3/set-user-or-group-policy?policyName=${name}&userOrGroup=${name}&isGroup=false`);
   }

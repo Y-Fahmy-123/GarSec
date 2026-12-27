@@ -6,7 +6,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { createApp } from "../../src/app.js";
 import { headers, parameters, schemas } from "../../src/contract.js";
-import { startWorld } from "../support/world.js";
+import { pdf } from "../support/images.js";
+import { form, startWorld } from "../support/world.js";
 
 const contract = parse(await readFile(new URL("../../../../../api/openapi.yaml", import.meta.url), "utf8"));
 
@@ -101,9 +102,15 @@ test("answers hold only fields in the contract", async () => {
       ["post", "/v1/orgs/{orgId}/payments/{paymentId}/refunds", `${org}/payments/${paymentId}/refunds`, { amount: 1, reason: "Damaged" }],
       ["post", `${invoices}/{invoiceId}/credit-notes`, `${org}/invoices/${credited}/credit-notes`, { amount: 1, reason: "Discount" }],
       ["get", "/v1/orgs/{orgId}/credit-notes", `${org}/credit-notes`],
+      ["post", `${invoices}/{invoiceId}/attachments`, `${org}/invoices/${credited}/attachments`, form([["file", "receipt.pdf", pdf()]])],
+      ["post", "/v1/orgs/{orgId}/webhook-endpoints", `${org}/webhook-endpoints`, { url: "https://1.1.1.1/hook", events: ["invoice.paid"] }],
+      ["get", "/v1/orgs/{orgId}/webhook-endpoints", `${org}/webhook-endpoints`],
+      ["put", "/v1/orgs/{orgId}/reminder-settings", `${org}/reminder-settings`, { enabled: true, daysAfterDue: [3], channels: ["email"] }],
+      ["get", "/v1/orgs/{orgId}/reminder-settings", `${org}/reminder-settings`],
     ];
     for (const [i, [method, path, url, body]] of calls.entries()) {
-      const { status, json } = await world.call(method.toUpperCase(), url, { token, body, headers: { "idempotency-key": `contract-test-${i}-key` } });
+      const sent = body?.headers ? body : { body }; // a form brings its own
+      const { status, json } = await world.call(method.toUpperCase(), url, { token, ...sent, headers: { "idempotency-key": `contract-test-${i}-key`, ...sent.headers } });
       const response = contract.paths[path][method].responses[status];
       assert.ok(response?.content, `${method} ${path} -> ${status}`);
       assertWithin(json, response.content["application/json"].schema, path);

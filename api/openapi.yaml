@@ -1384,7 +1384,8 @@ paths:
       operationId: uploadAttachment
       tags:
       - Attachments
-      description: JPEG, PNG, or PDF only, checked by content; at most 10 MiB; stored under a server-generated key.
+      description: JPEG, PNG, or PDF only, checked by content, not by extension or Content-Type; at most 10 MiB; stored under a
+        server-generated key. Of a picture, only the picture is kept, without its camera data.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1396,6 +1397,7 @@ paths:
               type: object
               required:
               - file
+              additionalProperties: false
               properties:
                 file:
                   type: string
@@ -1418,6 +1420,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1439,8 +1443,14 @@ paths:
       - session: []
       - bearer: []
       responses:
-        '200':
-          description: 'File, served with Content-Disposition: attachment and nosniff'
+        '302':
+          description: 'The link works for 5 minutes, for this file only. The file is served with Content-Disposition: attachment
+            and nosniff.'
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1449,6 +1459,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1479,6 +1491,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
       x-roles:
       - owner
       - accountant
@@ -1834,8 +1848,11 @@ paths:
       operationId: createWebhookEndpoint
       tags:
       - Webhooks
-      description: HTTPS only. Every delivery resolves the host again and refuses private, loopback, link-local and metadata
-        addresses; redirects are never followed.
+      description: >-
+        HTTPS only. Every delivery resolves the host again and refuses private, loopback, link-local and metadata
+        addresses; redirects are never followed. Each delivery carries `Duebird-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256
+        of "<t>.<body>">`, made with the signing secret. An event has the same `id` on every attempt. An endpoint that fails 20
+        deliveries in a row is paused.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -1853,6 +1870,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WebhookEndpointCreated'
+        '409':
+          description: The organization has 10 endpoints already
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1941,7 +1960,7 @@ paths:
       - session: []
       responses:
         '200':
-          description: Saved
+          description: Saved. It replaces the whole schedule; what wasn't given is off or empty.
           content:
             application/json:
               schema:
@@ -1966,7 +1985,9 @@ paths:
       operationId: sendReminder
       tags:
       - Reminders
-      description: Counts against the organization's daily SMS limit. Rate limited per organization, not per IP.
+      description: Counts against the organization's daily SMS limit. Rate limited per organization, not per IP. Goes to the
+        customer on each channel, and to each extra recipient on the channel their address belongs to, which must be one of
+        `channels`.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1981,9 +2002,10 @@ paths:
       - bearer: []
       responses:
         '202':
-          description: Queued
+          description: Recorded. It goes out in the background, unless the invoice is paid or void by then.
         '409':
-          description: Daily SMS limit reached
+          description: Daily SMS limit reached (`sms_limit`), nothing left to pay, a reminder on its way already, or the customer
+            has no address for a channel
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -3530,6 +3552,12 @@ components:
           type: array
           items:
             type: string
+        status:
+          type: string
+          description: Paused after 20 failed deliveries in a row. To start again, delete it and register it again.
+          enum:
+          - active
+          - paused
         createdAt:
           type: string
           format: date-time

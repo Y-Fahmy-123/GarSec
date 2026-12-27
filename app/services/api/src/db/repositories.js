@@ -195,6 +195,12 @@ export function createRepositories(query, { organizationId }) {
             RETURNING s.status`,
           [organizationId, customer.id]);
         if (sends.some(({ status }) => status === "sending")) return "sending";
+        // Everyone who was reminded, too. Those are people at the customer.
+        await query(
+          `UPDATE reminder_messages m SET recipient = NULL FROM reminders r, invoices i
+            WHERE m.organization_id = $1 AND r.organization_id = $1 AND i.organization_id = $1
+              AND r.id = m.reminder_id AND i.id = r.invoice_id AND i.customer_id = $2`,
+          [organizationId, customer.id]);
         await query(
           `UPDATE invoices i SET customer_name = c.name, customer_tax_id = c.tax_id, updated_at = now()
              FROM customers c
@@ -288,18 +294,23 @@ export function createRepositories(query, { organizationId }) {
       latest: (invoiceId) => first(
         "SELECT status, uncertain FROM invoice_sends WHERE organization_id = $1 AND invoice_id = $2 ORDER BY id DESC LIMIT 1",
         [organizationId, invoiceId]),
-      // How many people a new organization has emailed in the last day, counting
-      // `recipient`. Null once one of its invoices is paid (SC-INV-2.2). Locks the
-      // organization, so requests at the same moment can't each pass. An address
-      // that was deleted still counts, as one of its own.
-      async recipientsToday(recipient) {
+      // How many addresses the people of a new organization have written to in the last
+      // day, with invoices and reminders, counting `recipients`. Null once one of its
+      // invoices is paid (SC-INV-2.2). Locks the organization, so requests at the same
+      // moment can't each pass. An address that was deleted still counts, as one of its
+      // own. Reminders on the schedule don't: they only go to who got the invoice.
+      async recipientsToday(recipients) {
         await lockOrganization();
         const { count } = await first(
           `SELECT CASE WHEN EXISTS (SELECT 1 FROM invoices WHERE organization_id = $1 AND status = 'paid') THEN NULL ELSE
-              (SELECT count(DISTINCT lower(recipient)) FILTER (WHERE lower(recipient) <> lower($2))
-                      + count(*) FILTER (WHERE recipient IS NULL) + 1
-                 FROM invoice_sends WHERE organization_id = $1 AND requested_at > now() - interval '24 hours') END AS count`,
-          [organizationId, recipient]);
+              (SELECT count(DISTINCT lower(address)) + count(*) FILTER (WHERE address IS NULL) FROM (
+                 SELECT recipient FROM invoice_sends WHERE organization_id = $1 AND requested_at > now() - interval '24 hours'
+                 UNION ALL
+                 SELECT m.recipient FROM reminder_messages m JOIN reminders r ON r.organization_id = $1 AND r.id = m.reminder_id
+                  WHERE m.organization_id = $1 AND r.requested_by IS NOT NULL AND m.requested_at > now() - interval '24 hours'
+                 UNION ALL
+                 SELECT unnest($2::text[])) AS written (address)) END AS count`,
+          [organizationId, recipients]);
         return count === null ? null : Number(count);
       },
       create: ({ invoiceId, requestedBy, recipient }) => first(
@@ -392,6 +403,88 @@ export function createRepositories(query, { organizationId }) {
       async finish(key, answer) {
         await query("UPDATE idempotency_keys SET answer = $3 WHERE organization_id = $1 AND key = $2",
           [organizationId, key, JSON.stringify(answer)]);
+      },
+    },
+    attachments: {
+      add: ({ invoiceId, fileId, fileName, contentType, size, uploadedBy }) => first(
+        `INSERT INTO attachments (organization_id, invoice_id, file_id, file_name, content_type, size, uploaded_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING public_id AS "publicId", file_name AS "fileName", content_type AS "contentType", size, created_at AS "createdAt"`,
+        [organizationId, invoiceId, fileId, fileName, contentType, size, uploadedBy]),
+      find: (attachmentId) => first(
+        `SELECT file_id AS "fileId", file_name AS "fileName", content_type AS "contentType" FROM attachments
+          WHERE organization_id = $1 AND public_id = $2 AND deleted_at IS NULL`,
+        [organizationId, attachmentId]),
+      // Also finds one whose deletion was cut short.
+      markDeleted: (attachmentId) => first(
+        `UPDATE attachments SET deleted_at = coalesce(deleted_at, now()) WHERE organization_id = $1 AND public_id = $2
+         RETURNING file_id AS "fileId"`,
+        [organizationId, attachmentId]),
+      async remove(attachmentId) {
+        await query("DELETE FROM attachments WHERE organization_id = $1 AND public_id = $2 AND deleted_at IS NOT NULL", [organizationId, attachmentId]);
+      },
+    },
+    // This role can't read the salt that the signing secret is made from.
+    webhookEndpoints: {
+      async list() {
+        const { rows } = await query(
+          `SELECT public_id AS "publicId", url, events, status, created_at AS "createdAt" FROM webhook_endpoints
+            WHERE organization_id = $1 AND status <> 'deleted' ORDER BY id LIMIT 100`,
+          [organizationId]);
+        return rows;
+      },
+      async count() {
+        await lockOrganization();
+        const { count } = await first(
+          "SELECT count(*) AS count FROM webhook_endpoints WHERE organization_id = $1 AND status <> 'deleted'", [organizationId]);
+        return Number(count);
+      },
+      create: ({ url, events, salt, createdBy }) => first(
+        `INSERT INTO webhook_endpoints (organization_id, url, events, secret_salt, created_by) VALUES ($1, $2, $3, $4, $5)
+         RETURNING public_id AS "publicId", url, events, status, created_at AS "createdAt"`,
+        [organizationId, url, events, salt, createdBy]),
+      // The row stays, for the record of its deliveries. The worker cancels what is left.
+      remove: (endpointId) => first(
+        `UPDATE webhook_endpoints SET status = 'deleted' WHERE organization_id = $1 AND public_id = $2 AND status <> 'deleted'
+         RETURNING public_id AS "publicId"`,
+        [organizationId, endpointId]),
+    },
+    reminderSettings: {
+      get: () => first(
+        `SELECT enabled, days_after_due AS "daysAfterDue", channels FROM reminder_settings WHERE organization_id = $1`, [organizationId]),
+      save: ({ enabled, daysAfterDue, channels }) => first(
+        `INSERT INTO reminder_settings (organization_id, enabled, days_after_due, channels) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (organization_id) DO UPDATE SET enabled = EXCLUDED.enabled, days_after_due = EXCLUDED.days_after_due,
+           channels = EXCLUDED.channels, updated_at = now()
+         RETURNING enabled, days_after_due AS "daysAfterDue", channels`,
+        [organizationId, enabled, daysAfterDue, channels]),
+    },
+    reminders: {
+      // One that hasn't reached everyone yet. Lock the invoice first.
+      active: (invoiceId) => first(
+        `SELECT m.id FROM reminder_messages m JOIN reminders r ON r.organization_id = $1 AND r.id = m.reminder_id
+          WHERE m.organization_id = $1 AND r.invoice_id = $2 AND m.status IN ('queued', 'sending') LIMIT 1`,
+        [organizationId, invoiceId]),
+      // Text messages in the last 24 hours, whatever became of them. Not those that the
+      // limit itself stopped.
+      async smsToday() {
+        await lockOrganization();
+        const { count } = await first(
+          `SELECT count(*) AS count FROM reminder_messages
+            WHERE organization_id = $1 AND channel = 'sms' AND error IS DISTINCT FROM 'sms_limit' AND requested_at > now() - interval '24 hours'`,
+          [organizationId]);
+        return Number(count);
+      },
+      // Returns the messages' IDs.
+      async request({ invoiceId, requestedBy, messages }) {
+        const { id } = await first(
+          "INSERT INTO reminders (organization_id, invoice_id, requested_by) VALUES ($1, $2, $3) RETURNING id", [organizationId, invoiceId, requestedBy]);
+        const { rows } = await query(
+          `INSERT INTO reminder_messages (organization_id, reminder_id, channel, recipient)
+           SELECT $1, $2, message.channel, message.recipient FROM unnest($3::text[], $4::text[]) AS message (channel, recipient)
+           RETURNING public_id AS "publicId"`,
+          [organizationId, id, messages.map(({ channel }) => channel), messages.map(({ recipient }) => recipient)]);
+        return rows.map(({ publicId }) => publicId);
       },
     },
     // Lock the invoice before using these.

@@ -12,7 +12,7 @@ const env = {
   PAYMENT_PROVIDER_URL: "https://api.provider.test", PAYMENT_CHECKOUT_URL: "https://checkout.provider.test", PAYMENT_CHECKOUT_KEY: "x",
   FILES_URL: "http://files:9000", FILES_PUBLIC_URL: "https://files.duebird.test", FILES_BUCKET: "duebird", FILES_PASSWORD: "x",
   PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)}, ${"b".repeat(32)}`,
-  APP_URL: "https://app.duebird.test", SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_FROM: "no-reply@duebird.test",
+  WEBHOOK_SIGNING_KEY: "k".repeat(32), APP_URL: "https://app.duebird.test", SMTP_HOST: "mailpit", SMTP_PORT: "1025", SMTP_FROM: "no-reply@duebird.test",
 };
 
 test("trusted proxies are read from the environment", () => {
@@ -42,7 +42,7 @@ test("the API doesn't start with the key that reads payments, a short webhook se
   assert.equal(loadConfig(env).payments.webhookSecrets.length, 2);
   for (const [change, message] of [
     [{ PAYMENT_PROVIDER_KEY: "x" }, /worker-money/], [{ PAYMENT_WEBHOOK_SECRETS: "short" }, /PAYMENT_WEBHOOK_SECRETS/],
-    [{ PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)},b` }, /PAYMENT_WEBHOOK_SECRETS/], [{ PAYMENT_PROVIDER_URL: "http://mock:8080" }, /https/],
+    [{ PAYMENT_WEBHOOK_SECRETS: `${"a".repeat(32)},b` }, /PAYMENT_WEBHOOK_SECRETS/], [{ WEBHOOK_SIGNING_KEY: "short" }, /WEBHOOK_SIGNING_KEY/], [{ PAYMENT_PROVIDER_URL: "http://mock:8080" }, /https/],
   ]) assert.throws(() => loadConfig({ ...env, ...change }), message);
   assert.equal(loadConfig({ ...env, PAYMENT_PROVIDER_URL: "http://mock:8080", PAYMENT_PROVIDER_IS_MOCK: "true" }).payments.isMock, true);
 });

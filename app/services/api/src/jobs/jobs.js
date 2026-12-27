@@ -4,4 +4,5 @@
 export const jobs = Object.freeze({
   "general.send_invoice": { queue: "general", ids: ["send_id"] },
   "general.render_pdf": { queue: "general", ids: ["pdf_id"] },
+  "general.send_reminder": { queue: "general", ids: ["message_id"] },
 });

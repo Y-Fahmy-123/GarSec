@@ -59,6 +59,12 @@ function payments(env, required, appUrl) {
   };
 }
 
+// Every endpoint's signing secret is made from it, here and in worker-general.
+function webhookKey(key) {
+  if (key.length < 32) throw new Error("WEBHOOK_SIGNING_KEY needs at least 32 characters");
+  return key;
+}
+
 export function loadConfig(env = process.env) {
   const required = reader(env);
   const keycloakUrl = required("KEYCLOAK_URL").replace(/\/+$/, "");
@@ -80,6 +86,7 @@ export function loadConfig(env = process.env) {
       url: new URL(required("FILES_URL")).origin, publicUrl: new URL(required("FILES_PUBLIC_URL")).origin, bucket: required("FILES_BUCKET"),
       accessKey: "duebird-api", secretKey: required("FILES_PASSWORD"),
     },
+    webhookSigningKey: webhookKey(required("WEBHOOK_SIGNING_KEY")),
     // Addresses or subnets of the edge proxy, comma-separated. Only these may
     // name the client in X-Forwarded-For; when empty, the header is ignored.
     trustedProxies: trustedProxies(env.TRUSTED_PROXIES),
