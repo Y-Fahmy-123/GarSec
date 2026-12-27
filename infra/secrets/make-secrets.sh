@@ -22,6 +22,8 @@ KUBECTL="${KUBECTL:-kubectl}"
 : "${PAYMENT_PROVIDER_KEY:?set PAYMENT_PROVIDER_KEY}"
 : "${PAYMENT_WEBHOOK_SECRET:?set PAYMENT_WEBHOOK_SECRET}"
 : "${TAX_PROVIDER_KEY:?set TAX_PROVIDER_KEY}"
+: "${SMS_PROVIDER_KEY:?set SMS_PROVIDER_KEY}"
+: "${WEBHOOK_SIGNING_KEY:?set WEBHOOK_SIGNING_KEY}"
 : "${FILES_ADMIN_PASSWORD:?set FILES_ADMIN_PASSWORD}"
 : "${FILES_API_PASSWORD:?set FILES_API_PASSWORD}"
 : "${FILES_WORKER_PASSWORD:?set FILES_WORKER_PASSWORD}"
@@ -62,6 +64,8 @@ $KUBECTL create secret generic duebird-app -n "$NS" \
   --from-literal=payment-webhook-secret="$PAYMENT_WEBHOOK_SECRET" \
   --from-literal=payment-webhook-secrets="$PAYMENT_WEBHOOK_SECRETS" \
   --from-literal=tax-provider-key="$TAX_PROVIDER_KEY" \
+  --from-literal=sms-provider-key="$SMS_PROVIDER_KEY" \
+  --from-literal=webhook-signing-key="$WEBHOOK_SIGNING_KEY" \
   --from-literal=files-admin-password="$FILES_ADMIN_PASSWORD" \
   --from-literal=files-api-password="$FILES_API_PASSWORD" \
   --from-literal=files-worker-password="$FILES_WORKER_PASSWORD" \

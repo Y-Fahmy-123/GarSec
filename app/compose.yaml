@@ -89,7 +89,22 @@ services:
       interval: 2s
       retries: 30
 
-  # Logos and PDFs (ADR-011). Not published: its management functions share the port.
+  # Stands in for the SMS provider. It holds phone numbers and pay links, so its network
+  # has nobody on it but worker-general, and no way out. SMS_MODE: see its README.
+  sms-provider:
+    build: thirdparty/sms-provider
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      API_KEY: ${SMS_PROVIDER_KEY:?set SMS_PROVIDER_KEY in .env}
+      MODE: ${SMS_MODE:-honest}
+    networks: [sms]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      retries: 30
+
+  # Logos, PDFs and receipts (ADR-011). Not published: its management functions share the port.
   files:
     image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
     read_only: true
@@ -176,11 +191,15 @@ services:
       TAX_PROVIDER_URL: http://tax-provider:8080
       TAX_PROVIDER_IS_MOCK: "true"
       TAX_PROVIDER_KEY: ${TAX_PROVIDER_KEY}
+      SMS_PROVIDER_URL: http://sms-provider:8080
+      SMS_PROVIDER_IS_MOCK: "true"
+      SMS_PROVIDER_KEY: ${SMS_PROVIDER_KEY}
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY:?set WEBHOOK_SIGNING_KEY in .env}
       FILES_URL: http://files:9000
       FILES_BUCKET: duebird
       FILES_PASSWORD: ${FILES_WORKER_PASSWORD}
       RENDERER_URL: http://renderer:9000
-    networks: [default, render]
+    networks: [default, render, sms]
     depends_on:
       migrate: { condition: service_completed_successfully }
       files-setup: { condition: service_completed_successfully }
@@ -298,6 +317,8 @@ services:
       FILES_PUBLIC_URL: http://localhost:${FILES_PORT:-8083}
       FILES_BUCKET: duebird
       FILES_PASSWORD: ${FILES_API_PASSWORD}
+      # Endpoints' signing secrets are made from it, here and in worker-general.
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY}
       # Local only: lets the end-to-end test play the edge proxy from the host.
       TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16
       KEYCLOAK_URL: http://keycloak:8080
@@ -326,3 +347,4 @@ services:
 networks:
   default: {}
   render: { internal: true }
+  sms: { internal: true }

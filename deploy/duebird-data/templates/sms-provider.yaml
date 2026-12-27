@@ -1,0 +1,47 @@
+{{- if .Values.smsProvider.enabled -}}
+{{- $ns := printf "duebird-%s" (include "duebird-data.env" .) -}}
+# The mock SMS provider: see values.yaml. infra/policies/ lets worker-general in, and nothing out.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sms-provider
+  namespace: {{ $ns }}
+  labels: { app: sms-provider }
+spec:
+  selector: { app: sms-provider }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sms-provider
+  namespace: {{ $ns }}
+  labels: { app: sms-provider }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: sms-provider }
+  template:
+    metadata:
+      labels: { app: sms-provider }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: sms-provider
+          image: {{ include "duebird-data.image" .Values.smsProvider.image }}
+          env:
+            {{- include "duebird-data.secretEnv" (list "API_KEY" "sms-provider-key") | nindent 12 }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          securityContext: {{- include "duebird-data.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.smsProvider.resources | nindent 12 }}
+{{- end }}

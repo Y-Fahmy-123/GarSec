@@ -72,7 +72,16 @@ taxProvider:
     requests: { cpu: 10m, memory: 32Mi }
     limits:   { cpu: 100m, memory: 96Mi }
 
-# Logos and invoice PDFs (ADR-011).
+# The mock SMS provider: no phone gets a message. For a real one, turn it off and set
+# smsProvider.url and smsProvider.isMock in the duebird chart.
+smsProvider:
+  enabled: true
+  image: ""              # built from app/thirdparty/sms-provider, set by the pipeline: name@sha256:...
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits:   { cpu: 100m, memory: 96Mi }
+
+# Logos, invoice PDFs and receipts (ADR-011).
 files:
   image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620  # 1.1.0
   storage: 2Gi

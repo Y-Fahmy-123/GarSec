@@ -30,7 +30,7 @@ endif
 
 # The slice against real PostgreSQL, Redis, Keycloak and mail. Needs Docker and app/.env.
 e2e:
-	docker compose --profile test up -d --build --wait api fake-github payment-provider worker-general worker-money scheduler tax-provider files-gateway
+	docker compose --profile test up -d --build --wait api fake-github payment-provider worker-general worker-money scheduler tax-provider sms-provider files-gateway
 	cd $(SVC_DIR) && npm run test:e2e
 
 # Build the image. REGISTRY and TAG are set by the pipeline.
