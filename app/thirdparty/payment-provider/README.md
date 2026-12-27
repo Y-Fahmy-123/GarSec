@@ -8,8 +8,11 @@ Stands in for the payment provider of [ADR-001](../../../docs/adr/ADR-001-no-car
 |---|---|
 | `POST /v1/checkout/sessions` (needs `Idempotency-Key`), `POST /v1/checkout/sessions/{id}/expire` | `CHECKOUT_KEY` or `SECRET_KEY` |
 | `GET /v1/payments?after={id}` | `SECRET_KEY` only |
+| `POST /v1/refunds` (needs `Idempotency-Key`), `GET /v1/refunds?reference={reference}` | `SECRET_KEY` only |
 | `GET /checkout/{id}` and its two buttons | None: it's the payer's page |
 
 Events carry `Provider-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. A delivery that isn't answered with 204 is tried 5 times over about 2.5 minutes.
 
-Payments are kept in memory, or in `DATA_FILE` if it's set. If they are lost while Duebird keeps its own, reconciliation rightly reports every one of them.
+A refund succeeds at once, or answers 422 if the payment doesn't have that much left. The same key gives the same refund, and 409 with different content. No event is sent for refunds: `worker-money` asks for the outcome itself.
+
+Payments and refunds are kept in memory, or in `DATA_FILE` if it's set. If they are lost while Duebird keeps its own, reconciliation rightly reports every one of them.

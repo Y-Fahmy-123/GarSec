@@ -5,7 +5,7 @@
 //
 // Two keys, as real providers issue them:
 //   CHECKOUT_KEY  may open and expire checkouts        (Duebird's API)
-//   SECRET_KEY    may also read payments               (Duebird's worker-money)
+//   SECRET_KEY    may also read payments and refund them (Duebird's worker-money)
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -24,8 +24,10 @@ export const sign = (body, secret, seconds = Math.floor(Date.now() / 1000)) =>
 export function createMockProvider({
   checkoutKey, secretKey, webhookUrl, webhookSecret, publicUrl, dataFile, retryDelaysMs = RETRY_DELAYS_MS, log = () => {},
 }) {
-  const state = dataFile && existsSync(dataFile)
-    ? JSON.parse(readFileSync(dataFile, "utf8")) : { sessions: {}, byKey: {}, payments: [] };
+  const state = {
+    sessions: {}, byKey: {}, payments: [], refunds: {}, // refunds by idempotency key
+    ...(dataFile && existsSync(dataFile) && JSON.parse(readFileSync(dataFile, "utf8"))),
+  };
   const requests = []; // what Duebird asked for, for tests
   const save = () => {
     if (!dataFile) return;
@@ -121,6 +123,31 @@ export function createMockProvider({
       const start = after ? state.payments.findIndex((payment) => payment.id === after) + 1 : 0;
       const page = state.payments.slice(start, start + 100);
       return { json: { payments: page, hasMore: start + 100 < state.payments.length } };
+    }
+
+    // A refund of part or all of a payment. The same key gives the same refund.
+    if (operation === "POST /v1/refunds") {
+      if (!allowed(req, secretKey)) return { status: allowed(req, checkoutKey) ? 403 : 401 };
+      const { reference, paymentId, amount, currency } = await readJson(req);
+      const key = req.headers["idempotency-key"];
+      if (!key || typeof reference !== "string" || !Number.isSafeInteger(amount) || amount < 1) return { status: 400 };
+      requests.push({ operation, key, reference, paymentId, amount, currency });
+      const known = Object.hasOwn(state.refunds, key) ? state.refunds[key] : null;
+      if (known) {
+        const same = known.reference === reference && known.paymentId === paymentId && known.amount === amount && known.currency === currency;
+        return same ? { json: known } : { status: 409 };
+      }
+      const payment = state.payments.find((entry) => entry.id === paymentId);
+      if (payment?.status !== "succeeded" || payment.currency !== currency || amount > payment.amount - payment.amountRefunded) return { status: 422 };
+      payment.amountRefunded += amount;
+      state.refunds[key] = { id: id("re"), reference, paymentId, amount, currency, status: "succeeded", createdAt: new Date().toISOString() };
+      save();
+      return { json: state.refunds[key] };
+    }
+    if (operation === "GET /v1/refunds") {
+      if (!allowed(req, secretKey)) return { status: allowed(req, checkoutKey) ? 403 : 401 };
+      const reference = url.searchParams.get("reference");
+      return { json: { refunds: Object.values(state.refunds).filter((refund) => refund.reference === reference) } };
     }
 
     // The hosted page: /checkout/<session>, and its two buttons.
