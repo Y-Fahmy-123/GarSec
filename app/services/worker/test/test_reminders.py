@@ -297,7 +297,8 @@ def test_a_day_or_two_without_a_scheduler_is_made_up_for_and_no_more(world, data
     organization = world.organization()
     schedule(world, organization, days=(3, 4, 30))
     late = {days: owed(world, organization, days_late=days) for days in (2, 3, 5, 6, 7, 80)}
-    plan_reminders(database)
+    for _ in range(2):  # asked again, it doesn't go back to an earlier step
+        plan_reminders(database)
     # One each, for the latest step. Turning the schedule on doesn't write to everyone who was ever late.
     assert {days: planned(world, invoice) for days, invoice in late.items()} == {2: [], 3: [3], 5: [4], 6: [4], 7: [], 80: []}
 
