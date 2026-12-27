@@ -68,6 +68,12 @@ spec:
             - name: TAX_PROVIDER_IS_MOCK
               value: {{ $.Values.taxProvider.isMock | quote }}
             {{- include "duebird.secretEnv" (list "TAX_PROVIDER_KEY" "tax-provider-key") | nindent 12 }}
+            - name: SMS_PROVIDER_URL
+              value: {{ $.Values.smsProvider.url | quote }}
+            - name: SMS_PROVIDER_IS_MOCK
+              value: {{ $.Values.smsProvider.isMock | quote }}
+            {{- include "duebird.secretEnv" (list "SMS_PROVIDER_KEY" "sms-provider-key") | nindent 12 }}
+            {{- include "duebird.secretEnv" (list "WEBHOOK_SIGNING_KEY" "webhook-signing-key") | nindent 12 }}
             - name: FILES_URL
               value: {{ $.Values.files.url | quote }}
             - name: FILES_BUCKET

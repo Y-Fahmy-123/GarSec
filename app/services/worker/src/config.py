@@ -28,7 +28,7 @@ def refuse_provider_key(env=os.environ):
 
 
 def vendor(name, env=os.environ):
-    """A vendor's address and key: `PAYMENT_PROVIDER` or `TAX_PROVIDER`."""
+    """A vendor's address and key: `PAYMENT_PROVIDER`, `TAX_PROVIDER` or `SMS_PROVIDER`."""
     url = required(f"{name}_URL", env).rstrip("/")
     is_mock = env.get(f"{name}_IS_MOCK") == "true"
     if not is_mock and urlsplit(url).scheme != "https":
@@ -38,6 +38,13 @@ def vendor(name, env=os.environ):
 
 def provider(env=os.environ):
     return vendor("PAYMENT_PROVIDER", env)
+
+
+def webhook_signing_key(env=os.environ):
+    key = required("WEBHOOK_SIGNING_KEY", env)
+    if len(key) < 32:
+        raise RuntimeError("WEBHOOK_SIGNING_KEY needs at least 32 characters")
+    return key
 
 
 def files(env=os.environ):

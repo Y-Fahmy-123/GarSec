@@ -32,3 +32,9 @@ export const segments = {
 };
 export const jpeg = (...parts) => Buffer.concat([Buffer.from([0xff, 0xd8]), ...parts, Buffer.from([0xff, 0xd9])]);
 export const JPEG = jpeg(segments.tables, segments.frame(), segments.scan);
+
+// The smallest PDF with everything in its place. `extra` goes inside, in a comment.
+export function pdf(extra = "") {
+  const start = `%PDF-1.7\n%${extra}\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n`;
+  return Buffer.from(`${start}xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n${start.length}\n%%EOF\n`, "latin1");
+}

@@ -4,7 +4,7 @@ The Helm charts that put a copy of Duebird into a namespace. Built to [platform 
 
 | Chart | Holds | Release |
 |---|---|---|
-| [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the file store and its gateway, the mock payment and tax providers | `duebird-data`, installed first |
+| [`duebird-data`](duebird-data/) | PostgreSQL, Redis (sessions, jobs), Keycloak, Mailpit, the file store and its gateway, the mock payment, tax and SMS providers | `duebird-data`, installed first |
 | [`duebird`](duebird/) | Database migrations, and the file store's setup, then the API, the two workers, the scheduler and the renderer | `duebird-api` |
 
 **Why two charts?** Migrations run as a Helm `pre-install` job, and Helm runs those before it creates anything else in the same chart. With PostgreSQL in that chart, the first install would wait for a database that doesn't exist yet. It also means that rolling back the API never touches the database.
@@ -17,7 +17,8 @@ helm upgrade --install duebird-data deploy/duebird-data \
   -f deploy/duebird-data/values-staging.yaml \
   --set keycloak.image=git.duebird.local/duebird/keycloak@sha256:<the digest the pipeline built> \
   --set paymentProvider.image=git.duebird.local/duebird/payment-provider@sha256:<the digest the pipeline built> \
-  --set taxProvider.image=git.duebird.local/duebird/tax-provider@sha256:<the digest the pipeline built> --wait --timeout 10m
+  --set taxProvider.image=git.duebird.local/duebird/tax-provider@sha256:<the digest the pipeline built> \
+  --set smsProvider.image=git.duebird.local/duebird/sms-provider@sha256:<the digest the pipeline built> --wait --timeout 10m
 helm upgrade --install duebird-api deploy/duebird \
   -f deploy/duebird/values-staging.yaml \
   --set image.repository=git.duebird.local/duebird/api \
@@ -59,7 +60,7 @@ image.digest must be a sha256:... digest, not a tag (T-CICD-13)
 | `duebird_migrator` | Owns the schema and tables | The migration job only |
 | `duebird_api` | Use the tables. Not an owner, not a superuser, no `BYPASSRLS`, so row-level security applies | The API |
 | `duebird_payments` | Record provider events and payments, and mark invoices paid | The API's payment event handler |
-| `duebird_worker` | Send invoices, one organization at a time | `worker-general` |
+| `duebird_worker` | Send invoices and reminders and deliver webhooks, one organization at a time | `worker-general` |
 | `duebird_recon` | Read every organization's payments and refunds, settle refunds, and write reconciliation results | `worker-money` |
 | `keycloak` | Its own `keycloak` database and nothing in `duebird` (T-IDN-23) | Keycloak |
 
@@ -123,9 +124,19 @@ Alerts are log lines with `"alert": true`: refused and held payment events, diff
 
 The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
 
+## Webhooks and reminders
+
+**Upgrading an environment from before sprint 6** needs two new secrets, `SMS_PROVIDER_KEY` and `WEBHOOK_SIGNING_KEY`. Run `make-secrets.sh` with them and `kubectl apply -f infra/policies/` before the two charts. Without the policies, the mock SMS provider gets the network of every other pod.
+
+- **`webhook-signing-key` must never change.** Every endpoint's signing secret is made from it, so with a new one all customers' systems refuse Duebird's deliveries until they register again. Keep a copy.
+- **Webhooks go to public HTTPS addresses only,** in every environment. So an endpoint in the cluster or on your machine can't receive one. That's on purpose (ADR-009): there is no setting for it.
+- **An endpoint is paused after 20 failures in a row,** with an alert. Its owner sees `paused` in the list, and starts again by deleting it and registering a new one.
+- **The SMS provider is a mock:** no phone gets a message. Before a real one: set `smsProvider.enabled=false` in `duebird-data`, and `smsProvider.url` and `smsProvider.isMock=false` in `duebird`. The provider has to honour `Idempotency-Key`, and tell whether it got a message.
+- The schedule for reminders runs from 08:00 to 17:00 UTC.
+
 ## Files and PDFs
 
-- **The file store holds logos and invoice PDFs,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
+- **The file store holds logos, invoice PDFs and receipts,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
 - **Only `files-gateway` faces outward,** as `files.` once Caddy is deployed. The store has its management functions on the same port, so never publish it directly.
 - **The renderer needs its seccomp profile on the node,** or its pod doesn't start. `infra/setup.sh` puts it there. For a cluster that already exists:
 
@@ -141,7 +152,7 @@ The tax provider is a mock, one flat rate for everyone. Before a real one: colle
 
 ## Memory and idle staging
 
-Limits add up to about 4.2 GB for staging and 4.5 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
+Limits add up to about 4.3 GB for staging and 4.6 GB for production, which has two API pods. Staging is stopped when nobody is using it, **by hand**:
 
 ```bash
 deploy/staging.sh sleep   # stops every pod, keeps the data

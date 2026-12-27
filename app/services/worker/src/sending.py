@@ -32,14 +32,17 @@ def hash_token(token):
     return sha256(token.encode()).digest()
 
 
+def amount_in_words(invoice):
+    # Every invoice is in USD so far, so minor units are always hundredths.
+    return f"{invoice['currency']} {invoice['due'] // 100:,}.{invoice['due'] % 100:02d}"
+
+
 def compose(organization, invoice, pay_url, pay_token, report_token):
     name = one_line(organization)
-    # Every invoice is in USD so far, so minor units are always hundredths.
-    due = f"{invoice['currency']} {invoice['due'] // 100:,}.{invoice['due'] % 100:02d}"
     # After the #, a token stays in the browser and out of every log (SC-X.16).
     return f"Invoice {invoice['number']} from {name}, sent through Duebird", [
         f"\"{name}\" sent you an invoice through Duebird.",
-        f"Invoice: {invoice['number']}\nAmount due: {due}\nDue date: {invoice['due_date'].isoformat()}",
+        f"Invoice: {invoice['number']}\nAmount due: {amount_in_words(invoice)}\nDue date: {invoice['due_date'].isoformat()}",
         f"See the invoice and pay it online:\n{pay_url}/pay#token={pay_token}",
         "Businesses use Duebird to send invoices. We don't check who they are. If you don't know this one or didn't expect "
         f"an invoice, don't pay, and tell us here:\n{pay_url}/report#token={report_token}",

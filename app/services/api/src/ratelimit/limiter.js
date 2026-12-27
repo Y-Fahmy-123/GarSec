@@ -11,6 +11,10 @@ export const limits = {
   "public-auth": { max: 10, windowMs: MINUTE },
   standard: { max: 300, windowMs: MINUTE },
   sensitive: { max: 30, windowMs: HOUR },
+  // Uploads, and exports once they exist, count together.
+  expensive: { max: 10, windowMs: HOUR },
+  // Manual reminders. Text messages also have a daily limit, counted in the database.
+  costly: { max: 300, windowMs: HOUR },
   "webhook-in": { max: 600, windowMs: MINUTE },
   // The threshold for the signup flow, on top of its `public-auth` class.
   signup: { max: 5, windowMs: HOUR },

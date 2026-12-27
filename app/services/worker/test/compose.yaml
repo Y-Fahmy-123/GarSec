@@ -42,6 +42,14 @@ services:
       test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:9000/healthz', timeout=2)"]
       interval: 1s
       retries: 60
+  # The mock that development and the training environments use.
+  sms-provider:
+    build: ../../../thirdparty/sms-provider
+    environment: { API_KEY: sms-key }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 1s
+      retries: 60
   tests:
     build: { context: ../../../.., dockerfile: app/services/worker/test/Dockerfile }
     networks: [default, render]
@@ -49,6 +57,7 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       renderer: { condition: service_healthy }
+      sms-provider: { condition: service_healthy }
       files-setup: { condition: service_completed_successfully }
 networks:
   default: {}

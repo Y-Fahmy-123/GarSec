@@ -62,6 +62,10 @@ taxProvider:
   url: http://tax-provider:8080
   isMock: true           # as payments.isMock
 
+smsProvider:
+  url: http://sms-provider:8080
+  isMock: true           # as payments.isMock
+
 files:
   url: http://files:9000
   publicUrl: ""          # the files gateway as browsers see it, set per environment

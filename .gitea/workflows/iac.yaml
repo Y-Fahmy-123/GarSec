@@ -47,6 +47,7 @@ jobs:
               --helm-set "keycloak.image=example.invalid/keycloak@$DIGEST" \
               --helm-set "paymentProvider.image=example.invalid/payment-provider@$DIGEST" \
               --helm-set "taxProvider.image=example.invalid/tax-provider@$DIGEST" \
+              --helm-set "smsProvider.image=example.invalid/sms-provider@$DIGEST" \
               --helm-set renderer.image.repository=example.invalid/renderer \
               --helm-set "renderer.image.digest=$DIGEST" \
               --helm-set worker.image.repository=example.invalid/worker \

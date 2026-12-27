@@ -96,7 +96,8 @@ test("a query with no filter still returns only the current organization", async
 });
 
 test("a query with no organization set fails, including on a reused connection", async () => {
-  for (const table of ["users", "organizations", "memberships", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "pay_links", "abuse_reports", "checkout_sessions", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
+  for (const table of ["users", "organizations", "memberships", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "pay_links", "abuse_reports", "checkout_sessions", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys",
+    "attachments", "webhook_endpoints", "webhook_deliveries", "reminder_settings", "reminders", "reminder_messages"]) await assert.rejects(asApi(null, `SELECT * FROM ${table}`));
 });
 
 test("A can't write into B, table by table", async () => {
@@ -220,4 +221,69 @@ test("the API's role can't set payment fields or write payments", async () => {
     "UPDATE customers SET credit_balance = 1", "UPDATE payments SET amount = 1", "DELETE FROM payments", "DELETE FROM invoices",
     "INSERT INTO payments (amount) VALUES (1)",
   ]) await assert.rejects(asApi(a.organizationId, text), /permission denied/, text);
+});
+
+// --- Attachments, webhooks and reminders, each layer on its own ---
+
+// One of each in both organizations. Resolves to the IDs of B's.
+async function extras() {
+  const { b: { id: foreign } } = await billing();
+  await world.db.inspect(`INSERT INTO attachments (organization_id, invoice_id, file_id, file_name, content_type, size, uploaded_by)
+    SELECT organization_id, id, gen_random_uuid(), 'x.pdf', 'application/pdf', 1, created_by FROM invoices`);
+  await world.db.inspect(`INSERT INTO webhook_endpoints (organization_id, url, events, secret_salt, created_by)
+    SELECT DISTINCT organization_id, 'https://x.test/', ARRAY['invoice.paid'], decode(repeat('ab', 32), 'hex'), created_by FROM invoices`);
+  await world.db.inspect("INSERT INTO webhook_deliveries (organization_id, endpoint_id, event_type, data) SELECT organization_id, id, 'invoice.paid', '{}' FROM webhook_endpoints");
+  await world.db.inspect("INSERT INTO reminder_settings (organization_id, enabled, days_after_due, channels) SELECT id, false, '{9}', '{}' FROM organizations ON CONFLICT DO NOTHING");
+  await world.db.inspect("INSERT INTO reminders (organization_id, invoice_id, requested_by) SELECT organization_id, id, created_by FROM invoices");
+  await world.db.inspect("INSERT INTO reminder_messages (organization_id, reminder_id, channel, recipient) SELECT organization_id, id, 'sms', '+201000000000' FROM reminders ON CONFLICT DO NOTHING");
+  const [ids] = await world.db.inspect(`SELECT i.id AS invoice, r.id AS reminder, a.public_id AS attachment, e.public_id AS endpoint
+    FROM invoices i JOIN reminders r ON r.invoice_id = i.id JOIN attachments a ON a.invoice_id = i.id JOIN webhook_endpoints e ON e.organization_id = i.organization_id WHERE i.public_id = $1 LIMIT 1`, [foreign]);
+  return ids;
+}
+
+test("row-level security alone hides and protects B's attachments, endpoints and reminders", async () => {
+  const foreign = await extras();
+  for (const table of ["attachments", "webhook_endpoints", "reminder_settings", "reminders", "reminder_messages"]) {
+    const rows = await asApi(a.organizationId, `SELECT organization_id FROM ${table}`);
+    assert.ok(rows.length > 0, table);
+    assert.ok(rows.every((row) => String(row.organization_id) === a.organizationId), table);
+  }
+  for (const [text, values] of [
+    ["UPDATE attachments SET deleted_at = now() WHERE public_id = $1 RETURNING id", [foreign.attachment]], ["DELETE FROM attachments WHERE public_id = $1 RETURNING id", [foreign.attachment]],
+    ["UPDATE webhook_endpoints SET status = 'deleted' WHERE public_id = $1 RETURNING id", [foreign.endpoint]],
+    ["UPDATE reminder_messages SET recipient = NULL WHERE reminder_id = $1 RETURNING id", [foreign.reminder]],
+    ["UPDATE reminder_settings SET enabled = true WHERE organization_id = $1 RETURNING organization_id", [b.organizationId]],
+  ]) assert.deepEqual(await asApi(a.organizationId, text, values), [], text);
+  const [own, org] = [a.organizationId, b.organizationId];
+  const attachment = "INSERT INTO attachments (organization_id, invoice_id, file_id, file_name, content_type, size, uploaded_by) VALUES ($1, $2, gen_random_uuid(), 'x', 'image/png', 1, $3)";
+  const reminder = "INSERT INTO reminders (organization_id, invoice_id, requested_by) VALUES ($1, $2, $3)";
+  const message = "INSERT INTO reminder_messages (organization_id, reminder_id, channel, recipient) VALUES ($1, $2, 'sms', 'x')";
+  for (const [text, values] of [
+    [attachment, [org, foreign.invoice, a.userId]], [reminder, [org, foreign.invoice, a.userId]], [message, [org, foreign.reminder]],
+    ["INSERT INTO webhook_endpoints (organization_id, url, events, secret_salt, created_by) VALUES ($1, 'https://x', '{invoice.paid}', decode(repeat('ab', 32), 'hex'), $2)", [org, a.userId]],
+    ["INSERT INTO reminder_settings (organization_id, enabled, days_after_due, channels) VALUES ($1, true, '{1}', '{sms}')", [org]],
+  ]) await assert.rejects(asApi(own, text, values), /row-level security/, text);
+  // Nor can A's rows point at B's invoice or reminder.
+  for (const [text, values] of [[attachment, [own, foreign.invoice, a.userId]], [reminder, [own, foreign.invoice, a.userId]], [message, [own, foreign.reminder]]]) {
+    await assert.rejects(asApi(own, text, values), /foreign key/, text);
+  }
+});
+
+test("their repositories' own filters hold without row-level security", async () => {
+  const foreign = await extras();
+  const asSuperuser = async (text, values) => ({ rows: await world.db.inspect(text, values) });
+  const [mine, theirs] = [createRepositories(asSuperuser, a), createRepositories(asSuperuser, b)];
+  assert.ok(await theirs.attachments.find(foreign.attachment)); // control
+  for (const found of [await mine.attachments.find(foreign.attachment), await mine.attachments.markDeleted(foreign.attachment), await mine.webhookEndpoints.remove(foreign.endpoint), await mine.reminders.active(foreign.invoice)]) {
+    assert.equal(found, null);
+  }
+  assert.ok((await mine.webhookEndpoints.list()).every(({ publicId }) => publicId !== foreign.endpoint));
+  const count = async (table, where = "true") => Number((await world.db.inspect(`SELECT count(*) AS n FROM ${table} WHERE organization_id = $1 AND ${where}`, [a.organizationId]))[0].n);
+  assert.equal(await mine.webhookEndpoints.count(), await count("webhook_endpoints", "status <> 'deleted'"));
+  assert.equal(await mine.reminders.smsToday(), await count("reminder_messages"));
+  await mine.reminderSettings.save({ enabled: true, daysAfterDue: [1], channels: ["sms"] });
+  assert.deepEqual(await theirs.reminderSettings.get(), { enabled: false, daysAfterDue: [9], channels: [] });
+  await theirs.attachments.markDeleted(foreign.attachment);
+  await mine.attachments.remove(foreign.attachment);
+  assert.equal((await world.db.inspect("SELECT 1 FROM attachments WHERE public_id = $1", [foreign.attachment])).length, 1);
 });

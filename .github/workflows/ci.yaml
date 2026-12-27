@@ -37,7 +37,7 @@ jobs:
         with: { node-version: "22" }
       - run: make -C app install SERVICE=api
       - run: make -C app test SERVICE=api
-      - run: docker build app/thirdparty/payment-provider && docker build app/thirdparty/tax-provider
+      - run: docker build app/thirdparty/payment-provider && docker build app/thirdparty/tax-provider && docker build app/thirdparty/sms-provider
 
   # Each with the services it needs, in Docker.
   test-containers:

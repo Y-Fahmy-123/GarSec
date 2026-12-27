@@ -24,7 +24,7 @@ export function createSending({ database, jobs, log }) {
         const mayBeLost = ["sent", "partially_paid"].includes(invoice.status) && (await sends.latest(invoice.id))?.uncertain;
         if (!isDraft && !mayBeLost) throw conflict("invoice_not_sendable", "Only a draft invoice can be sent.");
         if (!invoice.customerEmail) throw conflict("customer_without_email", "The invoice's customer needs an email address first.");
-        const recipients = await sends.recipientsToday(invoice.customerEmail);
+        const recipients = await sends.recipientsToday([invoice.customerEmail]);
         if (recipients > MAX_NEW_RECIPIENTS) return { refused: recipients };
         return sends.create({ invoiceId: invoice.id, requestedBy: sender.id, recipient: invoice.customerEmail });
       });

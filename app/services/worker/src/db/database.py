@@ -50,8 +50,36 @@ class Database(TenantDatabase):
         with self._transaction() as connection:
             return [str(row["id"]) for row in connection.execute("SELECT take_due_invoice_pdfs(%s) AS id", [at_most])]
 
+    def organization_of_reminder(self, message_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_reminder_message(%s) AS id", [message_id]).fetchone()["id"]
+
+    def take_due_reminder_messages(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_reminder_messages(%s) AS id", [at_most])]
+
+    def find_due_reminders(self, at_most):
+        """Invoices, each with its organization. They're only names: `Reminders.plan`
+        decides again."""
+        with self._transaction() as connection:
+            return [(row["organization_id"], str(row["invoice_id"])) for row in connection.execute("SELECT * FROM find_due_reminders(%s)", [at_most])]
+
+    def organization_of_delivery(self, delivery_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_webhook_delivery(%s) AS id", [delivery_id]).fetchone()["id"]
+
+    def take_due_webhook_deliveries(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_webhook_deliveries(%s) AS id", [at_most])]
+
     def organization(self, organization_id):
         return self._inside(organization_id, Sends)
+
+    def reminders(self, organization_id):
+        return self._inside(organization_id, Reminders)
+
+    def webhooks(self, organization_id):
+        return self._inside(organization_id, Webhooks)
 
     def pdfs(self, organization_id):
         return self._inside(organization_id, Pdfs)
@@ -81,6 +109,11 @@ class Repository:
         return self._connection.execute(text, {"organization": self._organization_id, **values})
 
 
+    def organization_name(self):
+        # nosemgrep: sql-without-organization -- this table's own ID is the organization
+        return self._run("SELECT name FROM organizations WHERE id = %(organization)s").fetchone()["name"]
+
+
 class Sends(Repository):
 
     def lock(self, send_id):
@@ -96,10 +129,6 @@ class Sends(Repository):
             f"""SELECT id, status, recipient, attempts, coalesce(claimed_at < now() - {STALE}, false) AS is_stale
                   FROM invoice_sends WHERE organization_id = %(organization)s AND public_id = %(send)s FOR UPDATE""", send=send_id).fetchone()
         return (invoice, send) if invoice and send else None
-
-    def organization_name(self):
-        # nosemgrep: sql-without-organization -- this table's own ID is the organization
-        return self._run("SELECT name FROM organizations WHERE id = %(organization)s").fetchone()["name"]
 
     def apply_tax(self, invoice, tax):
         """Only while it's a draft; the database holds the worker to that too."""
@@ -149,6 +178,111 @@ class Sends(Repository):
 
     def _remove_link(self, send):
         self._run("DELETE FROM pay_links WHERE organization_id = %(organization)s AND send_id = %(send)s", send=send["id"])
+
+
+class Reminders(Repository):
+    def plan(self, invoice_id):
+        """Records the reminder that the invoice is due for now, if any. The function
+        works in this transaction's organization."""
+        return self._run("SELECT * FROM plan_reminder(%(invoice)s)", invoice=invoice_id).fetchall()
+
+    def lock(self, message_id):
+        """The message and its invoice, or None. The invoice is locked first, like
+        everywhere else."""
+        invoice = self._run(
+            """SELECT i.id, i.number, i.status, i.currency, i.total - i.amount_paid - i.amount_credited AS due, i.due_date
+                 FROM invoices i WHERE i.organization_id = %(organization)s AND i.id = (
+                   SELECT r.invoice_id FROM reminders r JOIN reminder_messages m ON m.organization_id = r.organization_id AND m.reminder_id = r.id
+                    WHERE r.organization_id = %(organization)s AND m.public_id = %(message)s)
+                 FOR UPDATE""", message=message_id).fetchone()
+        message = self._run(
+            f"""SELECT id, channel, recipient, status, attempts, coalesce(claimed_at < now() - {STALE}, false) AS is_stale,
+                       coalesce(claimed_at < now() - interval '24 hours', false) AS is_lost
+                  FROM reminder_messages WHERE organization_id = %(organization)s AND public_id = %(message)s FOR UPDATE""", message=message_id).fetchone()
+        return (message, invoice) if message and invoice else None
+
+    def claim(self, message, invoice, token_hash, report_token_hash):
+        self._run(
+            f"""UPDATE reminder_messages SET status = 'sending', claimed_at = now(), attempts = attempts + 1, next_attempt_at = now() + {STALE} * 1.1
+                 WHERE organization_id = %(organization)s AND id = %(message)s""", message=message["id"])
+        self._run(
+            """INSERT INTO pay_links (organization_id, invoice_id, reminder_message_id, token_hash, report_token_hash)
+               VALUES (%(organization)s, %(invoice)s, %(message)s, %(token)s, %(report)s)""",
+            invoice=invoice["id"], message=message["id"], token=token_hash, report=report_token_hash)
+
+    def finish(self, message, status, uncertain=False, error=None):
+        if status != "sent":
+            self._remove_link(message)
+        self._run(
+            """UPDATE reminder_messages SET status = %(status)s, uncertain = %(uncertain)s, error = %(error)s, finished_at = now()
+                WHERE organization_id = %(organization)s AND id = %(message)s""", message=message["id"], status=status, uncertain=uncertain, error=error)
+
+    def try_later(self, message, minutes):
+        self._remove_link(message)
+        self._run(
+            """UPDATE reminder_messages SET status = 'queued', next_attempt_at = now() + make_interval(mins => %(minutes)s)
+                WHERE organization_id = %(organization)s AND id = %(message)s""", message=message["id"], minutes=minutes)
+
+    def _remove_link(self, message):
+        self._run("DELETE FROM pay_links WHERE organization_id = %(organization)s AND reminder_message_id = %(message)s", message=message["id"])
+
+
+class Webhooks(Repository):
+    def _lock(self, delivery_id):
+        """The delivery with its endpoint. The endpoint is locked first. NO KEY, so that
+        new events for it don't have to wait."""
+        endpoint = self._run(
+            """SELECT e.id AS endpoint_id, e.public_id AS endpoint, e.url, e.secret_salt, e.status AS endpoint_status, e.consecutive_failures
+                 FROM webhook_endpoints e WHERE e.organization_id = %(organization)s AND e.id = (
+                   SELECT d.endpoint_id FROM webhook_deliveries d WHERE d.organization_id = %(organization)s AND d.public_id = %(delivery)s)
+                 FOR NO KEY UPDATE""", delivery=delivery_id).fetchone()
+        delivery = self._run(
+            f"""SELECT id, public_id, event_type, data, status, attempts, created_at, coalesce(claimed_at < now() - {STALE}, false) AS is_stale
+                  FROM webhook_deliveries WHERE organization_id = %(organization)s AND public_id = %(delivery)s FOR UPDATE""", delivery=delivery_id).fetchone()
+        return {**endpoint, **delivery} if endpoint and delivery else None
+
+    def _end(self, delivery, status, error=None):
+        self._run(
+            """UPDATE webhook_deliveries SET status = %(status)s, last_error = %(error)s, finished_at = now()
+                WHERE organization_id = %(organization)s AND id = %(delivery)s""", delivery=delivery["id"], status=status, error=error)
+
+    def start(self, delivery_id, max_attempts):
+        """What to deliver, or None if it's done, or another copy of the job has it. Counts
+        the attempt: `attempt` is its number."""
+        delivery = self._lock(delivery_id)
+        if not delivery or not (delivery["status"] == "pending" or delivery["status"] == "sending" and delivery["is_stale"]):
+            return None
+        if delivery["endpoint_status"] != "active":
+            self._end(delivery, "cancelled")
+            return None
+        if delivery["attempts"] >= max_attempts:  # the last one never came back
+            self._end(delivery, "failed")
+            return None
+        self._run(
+            f"""UPDATE webhook_deliveries SET status = 'sending', claimed_at = now(), attempts = attempts + 1, next_attempt_at = now() + {STALE} * 1.1
+                 WHERE organization_id = %(organization)s AND id = %(delivery)s""", delivery=delivery["id"])
+        return {**delivery, "attempt": delivery["attempts"] + 1}
+
+    def finish(self, delivery, error, max_attempts, pause_after, minutes):
+        """`error`: why it failed, or None. True if that was one failure too many, and the
+        endpoint is paused now."""
+        now = self._lock(delivery["public_id"])
+        if now["status"] != "sending" or now["attempts"] != delivery["attempt"]:
+            return False  # this took so long that another attempt began
+        failures = now["consecutive_failures"] + 1 if error else 0
+        paused = failures >= pause_after and now["endpoint_status"] == "active"
+        self._run(
+            """UPDATE webhook_endpoints SET consecutive_failures = %(failures)s, status = CASE WHEN %(paused)s THEN 'paused' ELSE status END
+                WHERE organization_id = %(organization)s AND id = %(endpoint)s""", endpoint=now["endpoint_id"], failures=failures, paused=paused)
+        if error is None:
+            self._end(now, "delivered")
+        elif paused or now["attempts"] >= max_attempts:
+            self._end(now, "failed", error)
+        else:
+            self._run(
+                """UPDATE webhook_deliveries SET status = 'pending', taken_at = NULL, last_error = %(error)s, next_attempt_at = now() + make_interval(mins => %(minutes)s)
+                    WHERE organization_id = %(organization)s AND id = %(delivery)s""", delivery=now["id"], error=error, minutes=minutes)
+        return paused
 
 
 class Pdfs(Repository):

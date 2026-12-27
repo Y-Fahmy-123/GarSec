@@ -71,3 +71,11 @@ Several tasks must not run inside an API request: rendering PDFs, calling the ta
 - **Refunds have no maximum number of attempts.** Without an answer nobody knows whether the money moved, so giving up would be a guess, and would free the amount to be refunded again. The refund stays pending. Attempts go from 2 minutes to an hour apart, each first asks what became of the earlier ones, and from the third on they raise an alert.
 - **A refund only fails when the provider says so:** the status `failed`, or a 422. A person then gets an alert.
 - **Refund events from the provider are still held for a person.** `worker-money` asks for the outcome itself. A real provider would send an event for each refund, so handling them comes before connecting one.
+
+**Webhooks and reminders (sprint 6, 2026-12-27)**
+
+- **Triggers record webhook events,** in the transaction that changes the invoice, refund or credit note. Three database roles make such changes, and none of them needs a right on the webhook tables. The code that moves money didn't change.
+- **Every 15 seconds a sweep hands out what is due.** No service queues deliveries. An organization never has more than 10 in the queue, so its slow endpoints can't hold up everyone else (T-WRK-09). An attempt gets 5 seconds instead of the client's usual 10, for the same reason.
+- **8 attempts, over about two days:** after 1, 4, 16, 64, 256 and 1,024 minutes, then a day. Each has the same event ID and body, and a new timestamp and signature.
+- **An SMS that got no clear answer isn't sent again right away.** Ten minutes later the worker asks the provider whether it arrived, and sends it again only if it didn't. The old pay link keeps working, because it may be on someone's phone.
+- **A reminder from the schedule is made once for each step,** by a unique index. A step counts for 3 days, so an outage is made up for, and turning the schedule on doesn't write to everyone who was ever late.

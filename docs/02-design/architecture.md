@@ -134,7 +134,7 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `customers` | `org_id`, `name`, `email`, `phone`, `address`, `tax_id`, `credit_balance` | Personal data of payers |
 | `invoices` | `org_id`, `customer_id`, `number`, `status`, `subtotal`, `tax`, `total`, `amount_paid`, `amount_credited`, `due_date`, `created_by` | |
 | `invoice_sends` | `org_id`, `invoice_id`, `requested_by`, `recipient`, `status`, `next_attempt_at` | An authorized send. The job names this row, and the worker acts on it |
-| `pay_links` | `org_id`, `invoice_id`, `send_id`, `token_hash`, `report_token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
+| `pay_links` | `org_id`, `invoice_id`, `send_id` or `reminder_message_id`, `token_hash`, `report_token_hash`, `created_at` | One per message sent; all stop working when the invoice is paid or void |
 | `line_items` | `org_id`, `invoice_id`, `description`, `quantity`, `unit_amount` | |
 | `payments` | `org_id`, `invoice_id`, `provider_payment_id`, `amount`, `currency`, `status` | What was given back is the sum of its `refunds` |
 | `refunds` | `org_id`, `payment_id`, `public_id`, `amount`, `status`, `reason`, `requested_by`, `via_api_token`, `provider_refund_id`, `next_attempt_at` | An authorized refund. The job names this row, and `public_id` is the provider's idempotency key |
@@ -145,13 +145,15 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 | `checkout_sessions` | `org_id`, `invoice_id`, `provider_session_id`, `amount`, `currency`, `status` | At most one open per invoice; events must match it |
 | `provider_events` | `event_id` (unique), `type`, `raw_body`, `signature`, `held_reason`, `received_at` | Runs each payment event once; the signed body is kept as evidence for 13 months |
 | `reconciliation_runs`, `reconciliation_findings` | `run_date` (unique), `finished_at`; `kind`, `provider_payment_id` | One finished comparison a day, and its differences |
-| `attachments` | `org_id`, `invoice_id`, `storage_key`, `display_name`, `content_type`, `size` | |
-| `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_encrypted` | |
-| `webhook_deliveries` | `org_id`, `endpoint_id`, `event`, `attempt`, `status`, `next_attempt_at` | |
+| `attachments` | `org_id`, `invoice_id`, `file_id`, `file_name`, `content_type`, `size`, `deleted_at` | `file_id` is random, and its name in the file store. `file_name` is for display |
+| `webhook_endpoints` | `org_id`, `url`, `events[]`, `secret_salt`, `status`, `consecutive_failures` | The signing secret is made from the salt and a key outside the database, so it isn't stored at all |
+| `webhook_deliveries` | `org_id`, `endpoint_id`, `public_id`, `event_type`, `data`, `attempts`, `status`, `last_error`, `next_attempt_at` | Added by triggers, with the change itself. `public_id` is the event's ID. No column can hold what an endpoint answered |
+| `reminder_settings` | `org_id`, `enabled`, `days_after_due[]`, `channels[]` | The schedule |
+| `reminders` | `org_id`, `invoice_id`, `requested_by` or `days_after_due` | Asked for by a person, or one step of the schedule, which happens once |
+| `reminder_messages` | `org_id`, `reminder_id`, `channel`, `recipient`, `status`, `next_attempt_at` | One message to one person. The daily SMS limit counts these rows |
 | `reports` | `org_id`, `name`, `definition` (jsonb) | |
 | `report_runs` | `org_id`, `report_id`, `storage_key`, `finished_at` | |
 | `exports` | `org_id`, `dataset`, `status`, `storage_key`, `requested_by` | |
-| `sms_usage` | `org_id`, `day`, `count` | Daily SMS limit |
 | `referrals` | `referrer_org_id`, `referred_org_id`, `credited_at`, `credit_amount` | |
 | `sso_configs` | `org_id`, `issuer`, `client_id`, `client_secret_encrypted`, `enforced` | |
 | `sso_domains` | `org_id`, `domain`, `txt_token`, `status` | |
@@ -170,6 +172,8 @@ Every tenant-owned table carries `org_id` and is protected by row-level security
 A trigger on `invoices` also limits which status each role may set, because a grant can't (T-MON-20).
 
 Money that goes back moves through three functions that run as the tables' owner: `request_refund` and `issue_credit_note` for the API, `settle_refund` for the money worker. Each locks the payment or invoice, checks the amount and writes everything in one step. No service may write `refunds`, `credit_notes`, `amount_credited` or `credit_balance` itself.
+
+Two more kinds of rows that no service may add itself: webhook deliveries, which triggers on `invoices`, `refunds` and `credit_notes` record, and scheduled reminders, which `plan_reminder` does. The general worker can only carry them out.
 
 ## Main request path
 

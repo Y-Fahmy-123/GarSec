@@ -40,6 +40,7 @@ const app = createApp({
   verifyToken: createTokenVerifier(config.keycloak, keycloakHttp),
   mailer: createMailer(config.mail),
   publicHttp: createPublicClient(),
+  webhookSigningKey: config.webhookSigningKey,
   ssoIssuer: config.keycloak.sso.issuer,
   rateLimitStore,
   trustedProxies: config.trustedProxies,

@@ -31,6 +31,7 @@ jobs:
         run: |
           docker build --pull --no-cache app/thirdparty/payment-provider
           docker build --pull --no-cache app/thirdparty/tax-provider
+          docker build --pull --no-cache app/thirdparty/sms-provider
 
   # Each with the services it needs, in the runner's Docker.
   test-containers:
@@ -53,6 +54,7 @@ jobs:
       keycloak-digest: ${{ steps.push.outputs.keycloak-digest }}
       worker-digest: ${{ steps.push.outputs.worker-digest }}
       renderer-digest: ${{ steps.push.outputs.renderer-digest }}
+      sms-provider-digest: ${{ steps.push.outputs.sms-provider-digest }}
       tax-provider-digest: ${{ steps.push.outputs.tax-provider-digest }}
       payment-provider-digest: ${{ steps.push.outputs.payment-provider-digest }}
     steps:
@@ -68,6 +70,7 @@ jobs:
           build worker app/services/worker
           build renderer app/services/renderer
           build tax-provider app/thirdparty/tax-provider
+          build sms-provider app/thirdparty/sms-provider
           build payment-provider app/thirdparty/payment-provider
         env:
           REGISTRY: ${{ vars.REGISTRY }}
@@ -89,6 +92,7 @@ jobs:
           push worker worker-digest
           push renderer renderer-digest
           push tax-provider tax-provider-digest
+          push sms-provider sms-provider-digest
           push payment-provider payment-provider-digest
           docker logout "$REGISTRY"
       - name: deploy to staging by digest
@@ -103,6 +107,7 @@ jobs:
           WORKER_DIGEST: ${{ steps.push.outputs.worker-digest }}
           RENDERER_DIGEST: ${{ steps.push.outputs.renderer-digest }}
           TAX_PROVIDER_DIGEST: ${{ steps.push.outputs.tax-provider-digest }}
+          SMS_PROVIDER_DIGEST: ${{ steps.push.outputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ steps.push.outputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
@@ -114,6 +119,7 @@ jobs:
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
             --set taxProvider.image="$REGISTRY/duebird/tax-provider@$TAX_PROVIDER_DIGEST" \
+            --set smsProvider.image="$REGISTRY/duebird/sms-provider@$SMS_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-staging.yaml \

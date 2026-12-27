@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test \"src/**/*.test.js\" \"test/security/*.test.js\"",
-    "test:e2e": "node --env-file=../../.env --test \"test/e2e/*.e2e.js\"",
+    "test:e2e": "node --env-file=../../.env --test --test-concurrency=1 \"test/e2e/*.e2e.js\"",
     "lint": "echo 'lint: add eslint in S1' "
   },
   "dependencies": {

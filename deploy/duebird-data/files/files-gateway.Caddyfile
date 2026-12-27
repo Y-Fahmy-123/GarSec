@@ -16,7 +16,7 @@
 	}
 	@file {
 		method GET
-		path_regexp ^/duebird/(logos|pdfs)/[0-9a-f-]{36}/[0-9a-f-]{36}$
+		path_regexp ^/duebird/(logos|pdfs|receipts)/[0-9a-f-]{36}/[0-9a-f-]{36}$
 		query X-Amz-Signature=*
 	}
 	handle @file {

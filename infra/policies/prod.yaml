@@ -18,7 +18,7 @@ metadata:
 spec:
   podSelector:
     matchExpressions:
-      - { key: app, operator: NotIn, values: [renderer] }
+      - { key: app, operator: NotIn, values: [renderer, sms-provider] }
   policyTypes: [Egress]
   egress:
     - to:
@@ -34,10 +34,11 @@ metadata:
   name: allow-same-namespace
   namespace: duebird-prod
 spec:
-  # Policies add up, so the renderer has to be left out here to have none of it.
+  # Policies add up, so the renderer and the mock SMS provider have to be left out here
+  # to have none of it.
   podSelector:
     matchExpressions:
-      - { key: app, operator: NotIn, values: [renderer] }
+      - { key: app, operator: NotIn, values: [renderer, sms-provider] }
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -64,10 +65,28 @@ spec:
       ports:
         - { protocol: TCP, port: 9000 }
 ---
+# The mock SMS provider holds phone numbers and pay links. The worker may hand it a
+# message, and it starts no connection at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sms-provider-only-answers-the-worker
+  namespace: duebird-prod
+spec:
+  podSelector:
+    matchLabels: { app: sms-provider }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: worker-general }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
 # Keycloak talks to Google, GitHub and organizations' identity providers; the API
 # reads those providers' metadata. The API and worker-money call the payment
-# provider, once it's a real one; worker-general calls the tax
-# provider, likewise. The scheduler and the renderer get no way out. HTTPS to public addresses only, so a provider's
+# provider, once it's a real one; worker-general calls the tax and SMS
+# providers, likewise, and delivers webhooks to customers' own addresses. The scheduler and the renderer get no way out. HTTPS to public addresses only, so a provider's
 # address can't be used to reach anything internal (T-IDN-21). This also covers
 # Keycloak, which doesn't use the API's safe client.
 apiVersion: networking.k8s.io/v1

@@ -23,6 +23,9 @@ on:
       tax-provider-digest:
         description: "Mock tax provider image digest to release (sha256:...), already live in staging"
         required: true
+      sms-provider-digest:
+        description: "Mock SMS provider image digest to release (sha256:...), already live in staging"
+        required: true
       payment-provider-digest:
         description: "Mock payment provider image digest to release (sha256:...), already live in staging"
         required: true
@@ -36,7 +39,7 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: refuse a tag, demand a digest (T-CICD-13)
         run: |
-          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$RENDERER_DIGEST" "$TAX_PROVIDER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
+          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$RENDERER_DIGEST" "$TAX_PROVIDER_DIGEST" "$SMS_PROVIDER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
             case "$digest" in
               sha256:*) echo "digest ok" ;;
               *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
@@ -49,6 +52,7 @@ jobs:
           WORKER_DIGEST: ${{ inputs.worker-digest }}
           RENDERER_DIGEST: ${{ inputs.renderer-digest }}
           TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
+          SMS_PROVIDER_DIGEST: ${{ inputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
       - name: deploy to production by digest
         env:
@@ -62,6 +66,7 @@ jobs:
           WORKER_DIGEST: ${{ inputs.worker-digest }}
           RENDERER_DIGEST: ${{ inputs.renderer-digest }}
           TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
+          SMS_PROVIDER_DIGEST: ${{ inputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
@@ -72,6 +77,7 @@ jobs:
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
             --set taxProvider.image="$REGISTRY/duebird/tax-provider@$TAX_PROVIDER_DIGEST" \
+            --set smsProvider.image="$REGISTRY/duebird/sms-provider@$SMS_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-prod.yaml \

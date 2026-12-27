@@ -13,7 +13,8 @@ KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
 DB_WORKER_PASSWORD=... DB_RECON_PASSWORD=... DB_PAYMENTS_PASSWORD=... \
 JOBS_API_PASSWORD=... JOBS_GENERAL_PASSWORD=... JOBS_MONEY_PASSWORD=... JOBS_BEAT_PASSWORD=... \
 PAYMENT_CHECKOUT_KEY=... PAYMENT_PROVIDER_KEY=... PAYMENT_WEBHOOK_SECRET=... \
-TAX_PROVIDER_KEY=... FILES_ADMIN_PASSWORD=... FILES_API_PASSWORD=... FILES_WORKER_PASSWORD=... \
+TAX_PROVIDER_KEY=... SMS_PROVIDER_KEY=... WEBHOOK_SIGNING_KEY="$(openssl rand -hex 32)" \
+FILES_ADMIN_PASSWORD=... FILES_API_PASSWORD=... FILES_WORKER_PASSWORD=... \
 FILES_MASTER_KEY="$(openssl rand -base64 32)" \
   ./make-secrets.sh duebird-staging
 ```
@@ -32,7 +33,9 @@ FILES_MASTER_KEY="$(openssl rand -base64 32)" \
 | `payment-checkout-key` | The API. Opens and expires checkouts, nothing else |
 | `payment-webhook-secret`, `payment-webhook-secrets` | The mock provider signs with the first; the API accepts any in the second. To change it without losing events, set `PAYMENT_WEBHOOK_SECRETS="new,old"` for a while |
 | `tax-provider-key` | `worker-general`, and the mock tax provider itself |
-| `files-api-password`, `files-worker-password` | The API and `worker-general`: one account each on the file store, limited to what they add and read |
+| `sms-provider-key` | `worker-general`, and the mock SMS provider itself |
+| `webhook-signing-key` | The API and `worker-general`. Every webhook endpoint's signing secret is made from it, so a copy of the database isn't enough to forge a delivery. **Keep a copy, and don't change it:** every customer would have to register again |
+| `files-api-password`, `files-worker-password` | The API and `worker-general`: one account each on the file store, limited to what they add and read. The API's can also delete receipts |
 | `files-admin-password` | The file store, and the job that sets it up on each deploy. No running service receives it |
 | `files-master-key` | The file store: encrypts files on disk. **Keep a copy apart from the backups.** Without it the files can't be read, and changing it loses them |
 | `keycloak-admin-client-secret` | The API, as `duebird-provisioner`: users in the `duebird` realm, and users and providers in `duebird-sso` |

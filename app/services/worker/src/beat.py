@@ -11,6 +11,11 @@ app.conf.beat_schedule = {
     # A job that waited this long is useless: the next one is already there.
     "sweep-sends": {"task": "general.sweep_sends", "schedule": 60, "options": {"queue": "general", "expires": 60}},
     "sweep-pdfs": {"task": "general.sweep_pdfs", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    "sweep-reminders": {"task": "general.sweep_reminders", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    # In working hours, UTC: nobody wants a text message about money at night.
+    "plan-reminders": {"task": "general.plan_reminders", "schedule": crontab(minute="*/10", hour="8-16"), "options": {"queue": "general", "expires": 600}},
+    # How long an event waits at most before its first delivery, on a quiet day.
+    "sweep-webhooks": {"task": "general.sweep_webhooks", "schedule": 15, "options": {"queue": "general", "expires": 15}},
     # The API can't start a money job, so this is how long a refund waits at most.
     "sweep-refunds": {"task": "money.sweep_refunds", "schedule": 15, "options": {"queue": "money", "expires": 15}},
     # Asked every hour, done once a day. So an hour in which the scheduler, the

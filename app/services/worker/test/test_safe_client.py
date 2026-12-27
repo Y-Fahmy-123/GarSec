@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from src.http.safe_client import OutboundError, SafeClient, is_public_address
+from src.http.safe_client import OutboundError, SafeClient, is_public_address, public_client
 from .conftest import answer_json
 
 
@@ -78,3 +78,34 @@ def test_an_ordinary_answer(web):
     assert SafeClient([web.origin], internal=True).get_json(f"{web.origin}/x") == {"ok": True}
     web.answer = lambda handler: answer_json(handler, {}, 500)
     assert refusal(SafeClient([web.origin], internal=True), web.origin) == "answered_500"
+
+
+def test_the_status_comes_without_the_rest_of_the_answer(web):
+    """For webhooks: an endless or huge answer costs nothing, because nobody reads it."""
+    def endless(handler):
+        handler.send_response(200)
+        handler.end_headers()
+        try:
+            for _ in range(100):
+                handler.wfile.write(b"x" * 65536)
+                time.sleep(0.05)
+        except OSError:
+            pass
+
+    web.answer = endless
+    started = time.monotonic()
+    assert SafeClient([web.origin], internal=True).status_of("GET", web.origin) == 200
+    assert time.monotonic() - started < 1
+    web.answer = lambda handler: answer_json(handler, {}, 302, [("Location", f"{web.origin}/secret")])
+    with pytest.raises(OutboundError, match="redirect_refused"):
+        SafeClient([web.origin], internal=True).status_of("GET", f"{web.origin}/start")
+
+
+@pytest.mark.parametrize("target, code", [
+    ("http://hooks.test/", "https_required"), ("https://hooks.test:8443/", "https_required"), ("https://user:pw@hooks.test/", "credentials_in_url"), ("ftp://hooks.test/", "https_required"),
+    ("https://hooks.test:x/", "invalid_url"), ("https://[::1/", "invalid_url"), ("https://127.0.0.1/", "address_refused"), ("https://[::ffff:10.0.0.1]/", "address_refused"), ("https://2130706433/", "address_refused"),
+    ("https://" + "x" * 70 + ".test/", "request_failed")])
+def test_the_client_for_customers_addresses_has_the_full_rules(target, code):
+    with pytest.raises(OutboundError) as caught:
+        public_client(target).status_of("POST", target, {}, b"")
+    assert caught.value.code == code
