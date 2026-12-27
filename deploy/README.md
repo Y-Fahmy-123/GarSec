@@ -61,6 +61,7 @@ image.digest must be a sha256:... digest, not a tag (T-CICD-13)
 | `duebird_api` | Use the tables. Not an owner, not a superuser, no `BYPASSRLS`, so row-level security applies | The API |
 | `duebird_payments` | Record provider events and payments, and mark invoices paid | The API's payment event handler |
 | `duebird_worker` | Send invoices and reminders and deliver webhooks, one organization at a time | `worker-general` |
+| `duebird_reader` | Read what a report or export can hold, and nothing else. It can't log in: `duebird_worker` takes it on for those queries | `worker-general` |
 | `duebird_recon` | Read every organization's payments and refunds, settle refunds, and write reconciliation results | `worker-money` |
 | `keycloak` | Its own `keycloak` database and nothing in `duebird` (T-IDN-23) | Keycloak |
 
@@ -72,6 +73,15 @@ The scripts in [`duebird-data/files/`](duebird-data/files/) create them **once, 
 kubectl exec -n duebird-staging postgres-0 -- \
   psql -v ON_ERROR_STOP=1 -U postgres -d duebird -f /docker-entrypoint-initdb.d/11-duebird-service-roles.sql
 ```
+
+**Upgrading an environment from before sprint 7** needs one more role, or migration 009 fails and the release stops. Upgrade `duebird-data`, run this once, then upgrade `duebird`:
+
+```bash
+kubectl exec -n duebird-staging postgres-0 -- \
+  psql -v ON_ERROR_STOP=1 -U postgres -d duebird -f /docker-entrypoint-initdb.d/12-duebird-reader-role.sql
+```
+
+It also needs a new `signing-key`: the old one was random text that nothing used, and the API doesn't start with it. Run `make-secrets.sh` again with the same values as before and without `SIGNING_KEY`, and it makes an RSA key.
 
 ## Keycloak
 
@@ -136,7 +146,8 @@ The addresses `pay.` and `checkout.` need Caddy, like `auth.` and `app.`.
 
 ## Files and PDFs
 
-- **The file store holds logos, invoice PDFs and receipts,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
+- **The file store holds logos, invoice PDFs, receipts, reports and exports,** encrypted with `files-master-key`. Keep a copy of that key apart from the backups: without it the files can't be read.
+- **Exports are deleted after 7 days and reports after 90,** by the store's own clean-up rules. The setup job sets them on every deploy.
 - **Only `files-gateway` faces outward,** as `files.` once Caddy is deployed. The store has its management functions on the same port, so never publish it directly.
 - **The renderer needs its seccomp profile on the node,** or its pod doesn't start. `infra/setup.sh` puts it there. For a cluster that already exists:
 
