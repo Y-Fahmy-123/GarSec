@@ -8,3 +8,5 @@ payUrl: https://pay.staging.duebird.test
 payments:
   # paymentProvider.publicUrl in ../duebird-data/values-staging.yaml.
   checkoutUrl: https://checkout.staging.duebird.test
+files:
+  publicUrl: https://files.staging.duebird.test

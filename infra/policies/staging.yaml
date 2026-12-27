@@ -16,7 +16,9 @@ metadata:
   name: allow-dns-egress
   namespace: duebird-staging
 spec:
-  podSelector: {}
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: NotIn, values: [renderer] }
   policyTypes: [Egress]
   egress:
     - to:
@@ -32,7 +34,10 @@ metadata:
   name: allow-same-namespace
   namespace: duebird-staging
 spec:
-  podSelector: {}
+  # Policies add up, so the renderer has to be left out here to have none of it.
+  podSelector:
+    matchExpressions:
+      - { key: app, operator: NotIn, values: [renderer] }
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
@@ -41,9 +46,28 @@ spec:
     - to:
         - podSelector: {}
 ---
+# The renderer draws pages that hold other people's text (ADR-006, T-WRK-12). The
+# worker may hand it a document. It may start no connection at all, not even DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: renderer-only-answers-the-worker
+  namespace: duebird-staging
+spec:
+  podSelector:
+    matchLabels: { app: renderer }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: worker-general }
+      ports:
+        - { protocol: TCP, port: 9000 }
+---
 # Keycloak talks to Google, GitHub and organizations' identity providers; the API
 # reads those providers' metadata. The API and worker-money call the payment
-# provider, once it's a real one; worker-general and the scheduler get no way out. HTTPS to public addresses only, so a provider's
+# provider, once it's a real one; worker-general calls the tax
+# provider, likewise. The scheduler and the renderer get no way out. HTTPS to public addresses only, so a provider's
 # address can't be used to reach anything internal (T-IDN-21). This also covers
 # Keycloak, which doesn't use the API's safe client.
 apiVersion: networking.k8s.io/v1
@@ -54,7 +78,7 @@ metadata:
 spec:
   podSelector:
     matchExpressions:
-      - { key: app, operator: In, values: [keycloak, duebird-web, worker-money] }
+      - { key: app, operator: In, values: [keycloak, duebird-web, worker-general, worker-money] }
   policyTypes: [Egress]
   egress:
     - to:

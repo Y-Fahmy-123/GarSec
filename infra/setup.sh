@@ -18,6 +18,12 @@ if [ "$CALICO" = 1 ]; then
   kubectl -n kube-system rollout status ds/calico-node --timeout=180s
 fi
 
+echo "==> the renderer's seccomp profile, on every node (ADR-006)"
+for node in $(kind get nodes --name duebird); do
+  docker exec "$node" mkdir -p /var/lib/kubelet/seccomp/duebird
+  docker cp ../app/services/renderer/seccomp/renderer.json "$node:/var/lib/kubelet/seccomp/duebird/renderer.json"
+done
+
 echo "==> namespaces, policies, RBAC"
 kubectl apply -f namespaces.yaml
 kubectl apply -f policies/
