@@ -85,6 +85,22 @@ The `duebird` realm locks an account for a while after 5 failed sign-ins (the lo
 | `duebird-provisioner` (both realms) | Confidential, service account. `manage-users`, plus `manage-identity-providers` in `duebird-sso` | Accounts at signup and invite, ending sessions, and organizations' providers |
 
 - **Each realm is imported once.** After that, change it in Keycloak too: Keycloak skips a realm that already exists. **So upgrading an environment from before sprint 1 adds `duebird-sso` but leaves `duebird` as it was,** without magic links, social sign-in or the MFA level that single sign-on settings need. Until launch, the simplest way is to delete the namespace's PostgreSQL volume and install again.
+- **Upgrading an environment from Keycloak 26.0 to 26.8 needs one step by hand.** Keycloak's admin API now accepts only tokens with the scope `kc-admin-api`. New realms give it to `duebird-provisioner`; existing ones don't, and until they do, signups, invites and changes to single sign-on fail with a 503. Back up the `keycloak` database first: 26.8 upgrades it, and 26.0 can't use it after that. Then deploy, and run:
+
+```bash
+kubectl exec -i -n duebird-staging deploy/keycloak -c keycloak -- bash -s <<'EOF'
+set -e
+kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+kc config credentials --server http://localhost:8080 --realm master --user admin --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"
+for realm in duebird duebird-sso; do
+  client=$(kc get clients -r $realm -q clientId=duebird-provisioner --fields id --format csv --noquotes)
+  scope=$(kc get client-scopes -r $realm --fields id,name --format csv --noquotes | grep ,kc-admin-api$ | cut -d, -f1)
+  kc update clients/$client/default-client-scopes/$scope -r $realm -n -b '{}'
+done
+rm /tmp/kcadm.config
+EOF
+```
+
 - **`keycloak.issuer` and `keycloak.publicUrl` must agree** (they're in different charts). If they don't, the API refuses every token.
 - **Social sign-in is off by default.** Add the provider's client ID and secret with `make-secrets.sh`, and set `keycloak.googleLogin` or `keycloak.githubLogin`, before the first install. The address to register there is `https://auth.<...>/realms/duebird/broker/google/endpoint` (or `github`).
 - **The `auth.` and `app.` addresses aren't served yet.** That needs Caddy, which must also keep the admin console off the public address (SC-ADM-1.3).

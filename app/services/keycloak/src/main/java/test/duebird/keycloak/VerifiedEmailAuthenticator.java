@@ -11,7 +11,8 @@ import org.keycloak.authentication.authenticators.broker.util.SerializedBrokered
 import org.keycloak.broker.oidc.AbstractOAuth2IdentityProvider;
 import org.keycloak.broker.oidc.OIDCIdentityProvider;
 import org.keycloak.broker.provider.BrokeredIdentityContext;
-import org.keycloak.broker.provider.util.SimpleHttp;
+import org.keycloak.http.simple.SimpleHttp;
+import org.keycloak.http.simple.SimpleHttpResponse;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
@@ -71,7 +72,7 @@ public class VerifiedEmailAuthenticator extends AbstractIdpAuthenticator {
         Object token = identity.getContextData().get(AbstractOAuth2IdentityProvider.FEDERATED_ACCESS_TOKEN);
         if (token == null || !(identity.getIdp() instanceof GitHubIdentityProvider github)) return false;
         String url = github.getConfig().getConfig().get("emailUrl"); // filled in by that provider
-        try (SimpleHttp.Response response = SimpleHttp.doGet(url, session)
+        try (SimpleHttpResponse response = SimpleHttp.create(session).doGet(url)
                 .header("Authorization", "Bearer " + token).header("Accept", "application/json").asResponse()) {
             if (response.getStatus() != 200) return false;
             for (JsonNode entry : response.asJson()) {

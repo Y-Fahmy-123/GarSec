@@ -41,7 +41,8 @@ before(async () => {
   });
 });
 after(async () => {
-  if (githubBefore) await admin("PUT", "/duebird/identity-provider/instances/github", { ...githubBefore, config: { ...githubBefore.config, baseUrl: "", apiUrl: "", emailUrl: "" } });
+  // Keycloak wants the secret again when an address changes. This is the realm file's.
+  if (githubBefore) await admin("PUT", "/duebird/identity-provider/instances/github", { ...githubBefore, config: { ...githubBefore.config, clientSecret: "not-configured", baseUrl: "", apiUrl: "", emailUrl: "" } });
   for (const alias of [orgA, orgB]) await admin("DELETE", `/duebird-sso/identity-provider/instances/${alias}`, undefined, { allow: [404] });
   await admin("DELETE", `/duebird/identity-provider/instances/${google}`, undefined, { allow: [404] });
   await admin("DELETE", `/${PROVIDER}`, undefined, { allow: [404] });
