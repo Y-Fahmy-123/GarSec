@@ -1379,6 +1379,47 @@ paths:
       x-api-key-scopes:
       - invoices:read
   /v1/orgs/{orgId}/invoices/{invoiceId}/attachments:
+    get:
+      summary: List an invoice's attachments
+      operationId: listAttachments
+      tags:
+      - Attachments
+      description: What each file is, and the ID to download it with. Never where it's stored.
+      parameters:
+      - $ref: '#/components/parameters/orgId'
+      - $ref: '#/components/parameters/invoiceId'
+      - $ref: '#/components/parameters/cursor'
+      - $ref: '#/components/parameters/limit'
+      security:
+      - session: []
+      - bearer: []
+      responses:
+        '200':
+          description: Attachments, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Attachment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+      x-roles:
+      - owner
+      - accountant
+      - viewer
+      x-rate-limit-class: standard
+      x-security-impact: true
+      x-api-key-scopes:
+      - attachments:read
     post:
       summary: Upload a receipt or attachment
       operationId: uploadAttachment
@@ -2060,6 +2101,7 @@ paths:
       operationId: createReport
       tags:
       - Reports
+      description: A report runs when it's saved, and every night.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -2077,6 +2119,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Report'
+        '409':
+          description: The organization already has 50 saved reports
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2097,7 +2141,7 @@ paths:
       operationId: updateReport
       tags:
       - Reports
-      description: Validated exactly as on create.
+      description: Validated exactly as on create. Output of the old definition is no longer offered, and a new run starts.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/reportId'
@@ -2163,18 +2207,27 @@ paths:
       operationId: getReportOutput
       tags:
       - Reports
+      description: Cells starting with = + - @ tab or CR are prefixed with a single quote.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/reportId'
       security:
       - session: []
       responses:
-        '200':
-          description: CSV; cells starting with = + - @ tab or CR are prefixed with a single quote
-          content:
-            text/csv:
+        '202':
+          description: The first run of this definition isn't finished. Ask again after Retry-After seconds
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+        '302':
+          description: 'The link works for 5 minutes, for this file only. The file is served as text/csv with Content-Disposition:
+            attachment and nosniff.'
+          headers:
+            Location:
               schema:
                 type: string
+                format: uri
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2225,6 +2278,7 @@ paths:
       operationId: createApiKey
       tags:
       - Public API
+      description: Requires an MFA check in the last 10 minutes. All owners are told by email. 10 a day per organization.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -2242,6 +2296,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiKeyCreated'
+        '409':
+          description: The organization already has 50 active keys
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2268,7 +2324,7 @@ paths:
       - session: []
       responses:
         '204':
-          description: Revoked; tokens issued from it stop working within 5 minutes
+          description: Revoked; tokens issued from it stop working at once
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2288,8 +2344,9 @@ paths:
       operationId: issueToken
       tags:
       - Public API
-      description: Issued scope = requested scopes intersected with the key's scopes; a request for a scope the key lacks
-        is rejected, not widened. Token lifetime 15 minutes, audience duebird-api.
+      description: The client ID is the key's `id`, the client secret the key itself. Issued scope = requested scopes; a request
+        that names no scope, or one the key lacks, is rejected with 400 `invalid_scope`, not widened or narrowed. Token lifetime
+        15 minutes, audience duebird-api.
       requestBody:
         required: true
         content:
@@ -2324,7 +2381,8 @@ paths:
       operationId: createExport
       tags:
       - Public API
-      description: Viewers need MFA enrolled (RA-002).
+      description: Viewers need a sign-in with MFA (RA-002). `from` and `to` are UTC dates, both included, and select by the
+        date a record was created.
       parameters:
       - $ref: '#/components/parameters/orgId'
       requestBody:
@@ -2366,6 +2424,7 @@ paths:
       operationId: getExport
       tags:
       - Public API
+      description: Viewers need a sign-in with MFA, as for createExport. The file, and with it `downloadUrl`, is gone after 7 days.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/exportId'

@@ -24,6 +24,7 @@ sendInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/send,allow,allow,404,allo
 voidInvoice,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/void,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
 bulkInvoices,POST,/v1/orgs/{orgId}/invoices/bulk,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,n/a,not_found for each: invoiceIds
 getInvoicePdf,GET,/v1/orgs/{orgId}/invoices/{invoiceId}/pdf,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
+listAttachments,GET,/v1/orgs/{orgId}/invoices/{invoiceId}/attachments,allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: invoiceId,n/a
 uploadAttachment,POST,/v1/orgs/{orgId}/invoices/{invoiceId}/attachments,allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: invoiceId,n/a
 getAttachment,GET,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,allow,allow,404,404,401,allow,404,404,allow,401,401,404: attachmentId,n/a
 deleteAttachment,DELETE,/v1/orgs/{orgId}/attachments/{attachmentId},allow,allow,404,allow,404,404,401,allow,404,404,404,401,401,404: attachmentId,n/a
