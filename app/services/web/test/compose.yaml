@@ -1,0 +1,42 @@
+# Tests of the edge: the real image, with stand-ins behind it that say what reached them.
+# `make test SERVICE=web` runs them. Copied into images, not mounted, because CI's Docker
+# daemon doesn't see this folder.
+name: duebird-web-test
+services:
+  edge:
+    build: ..
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/data:mode=1777", "/config:mode=1777"]
+    environment:
+      APP_ADDRESS: http://app.duebird.test:8080
+      PAY_ADDRESS: http://pay.duebird.test:8080
+      API_ADDRESS: http://api.duebird.test:8080
+      AUTH_ADDRESS: http://auth.duebird.test:8080
+      FILES_ADDRESS: http://files.duebird.test:8080
+      CHECKOUT_ADDRESS: http://checkout.duebird.test:8080
+      STAFF_APP_ADDRESS: http://app.duebird.test:9090
+      STAFF_API_ADDRESS: http://api.duebird.test:9090
+      STAFF_AUTH_ADDRESS: http://auth.duebird.test:9090
+      API_URL: https://api.duebird.test
+      API_UPSTREAM: behind:8001
+      KEYCLOAK_UPSTREAM: behind:8002
+      FILES_UPSTREAM: behind:8003
+      CHECKOUT_UPSTREAM: behind:8004
+  # The same with TLS, as in the cluster.
+  edge-tls:
+    extends: { service: edge }
+    environment:
+      APP_ADDRESS: https://app.duebird.test:8080
+      PAY_ADDRESS: https://pay.duebird.test:8080
+      API_ADDRESS: https://api.duebird.test:8080
+      AUTH_ADDRESS: https://auth.duebird.test:8080
+      FILES_ADDRESS: https://files.duebird.test:8080
+      CHECKOUT_ADDRESS: https://checkout.duebird.test:8080
+  behind:
+    build: { context: ., dockerfile: Dockerfile }
+    command: [node, behind.mjs]
+  tests:
+    build: { context: ., dockerfile: Dockerfile }
+    depends_on: { edge: { condition: service_started }, edge-tls: { condition: service_started }, behind: { condition: service_started } }

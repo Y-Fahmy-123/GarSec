@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { max-width: 44rem; margin: 0 auto; padding: 2rem 1rem; }
+h1 { font-size: 1.5rem; }
+table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+th, td { padding: .4rem .5rem; border-bottom: 1px solid #8886; text-align: start; }
+td.number, th.number { text-align: end; font-variant-numeric: tabular-nums; }
+button, .button, input, select, textarea { font: inherit; padding: .5rem .8rem; border: 1px solid #888; border-radius: .4rem; }
+button, .button { background: #1d5fbf; border-color: #1d5fbf; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid #f5a524; outline-offset: 2px; }
+label { display: block; margin: .8rem 0 .2rem; }
+fieldset { border: 1px solid #8886; border-radius: .4rem; }
+fieldset label { margin: .4rem 0; }
+textarea { width: 100%; box-sizing: border-box; }
+.total { font-size: 1.25rem; font-weight: 600; }
+.note { border-inline-start: 4px solid #f5a524; padding: .2rem .8rem; }
+.bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+[hidden] { display: none !important; }
