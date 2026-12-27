@@ -10,8 +10,19 @@ keycloak:
   # keycloak.publicUrl in ../duebird-data/values-prod.yaml, plus /realms/duebird.
   issuer: https://auth.duebird.test/realms/duebird
 payUrl: https://pay.duebird.test
+# Production points at a real external provider, never the in-cluster mock (which is gated
+# out in ../duebird-data/values-prod.yaml). isMock: false makes config.js and the worker
+# refuse anything but public HTTPS, so a missing/misconfigured provider fails the deploy
+# rather than falling back to the mock.
 payments:
-  # paymentProvider.publicUrl in ../duebird-data/values-prod.yaml.
-  checkoutUrl: https://checkout.duebird.test
+  isMock: false
+  providerUrl: https://api.pay-provider.example
+  checkoutUrl: https://checkout.pay-provider.example
+taxProvider:
+  isMock: false
+  url: https://api.tax-provider.example
+smsProvider:
+  isMock: false
+  url: https://api.sms-provider.example
 files:
   publicUrl: https://files.duebird.test

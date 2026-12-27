@@ -3,5 +3,13 @@ keycloak:
   publicUrl: https://auth.duebird.test
   appUrl: https://app.duebird.test
   apiUrl: https://api.duebird.test
+# Production never runs the mocks: a real external payment, tax and SMS provider is used
+# instead (see the duebird chart's values-prod.yaml). The mocks exist only for local and
+# training use, where "whoever opens the checkout page can pay an invoice".
 paymentProvider:
-  publicUrl: https://checkout.duebird.test
+  enabled: false
+  publicUrl: https://checkout.pay-provider.example
+taxProvider:
+  enabled: false
+smsProvider:
+  enabled: false
