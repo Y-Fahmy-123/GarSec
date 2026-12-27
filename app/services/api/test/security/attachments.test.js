@@ -39,7 +39,9 @@ test("the bytes decide the type, whatever the name and the request say (SC-ATT-1
 
 test("anything else is refused, and nothing is stored (SC-ATT-1.1)", async () => {
   const html = "<html><script>alert(1)</script></html>";
-  const zipEnd = Buffer.concat([Buffer.from("PK\x05\x06"), Buffer.alloc(16), Buffer.from([6, 0]), Buffer.from("%%EOF\n")]);
+  // A PDF with everything in its place, whose last lines are the comment of an empty ZIP.
+  const cut = pdf().indexOf("startxref");
+  const both = Buffer.concat([pdf().subarray(0, cut), Buffer.from("PK\x05\x06"), Buffer.alloc(16), Buffer.from([pdf().length - cut, 0]), pdf().subarray(cut)]);
   const start = pdf().toString("latin1");
   const [before, files] = [await rows(), world.stored.size];
   for (const [what, content] of Object.entries({
@@ -48,7 +50,7 @@ test("anything else is refused, and nothing is stored (SC-ATT-1.1)", async () =>
     "a PNG with HTML after it": Buffer.concat([PNG, Buffer.from(html)]), "a JPEG that is also a PDF": Buffer.concat([JPEG, pdf()]), "a PNG that is also a PDF": Buffer.concat([PNG, pdf()]),
     "HTML before a PDF": Buffer.concat([Buffer.from(html), pdf()]), "a PDF's first line, then HTML": `%PDF-1.7\n${html}`, "a PDF with HTML after it": Buffer.concat([pdf(), Buffer.from(html)]),
     "a PDF cut short": pdf().subarray(0, -10), "a PDF whose table is elsewhere": start.replace(/startxref\n\d+/, "startxref\n3"), "a PDF whose table is past its end": start.replace(/startxref\n\d+/, "startxref\n99999"),
-    "a PDF that is also a ZIP": Buffer.concat([pdf().subarray(0, -6), zipEnd]),
+    "a PDF that is also a ZIP": both,
   })) for (const [name, type] of [["x.pdf", "application/pdf"], ["x.png", "image/png"]]) {
     const res = await upload(content, name, type);
     assert.deepEqual([res.status, res.json.code], [400, "unsupported_file"], what);
