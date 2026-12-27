@@ -346,6 +346,37 @@
   ],
   "clients": [
     {
+      "clientId": "duebird-web",
+      "description": "The API, signing people in with a browser. The code comes back to the API, which keeps the tokens to itself.",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${KEYCLOAK_WEB_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "${DUEBIRD_API_URL}/v1/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-duebird-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "duebird-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "duebird-spa",
       "description": "The web app. Public, so it has no secret: authorization code flow with PKCE only.",
       "enabled": true,
