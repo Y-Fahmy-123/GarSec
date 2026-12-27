@@ -82,7 +82,7 @@ function readApiToken({ sub, iat, exp, scope }) {
 function readDirect(payload) {
   // Keycloak won't sign in an unverified account; this holds even if the
   // realm's settings change.
-  if (payload.email_verified !== true) throw new InvalidTokenError("email_not_verified");
+  if (!payload.email_verified) throw new InvalidTokenError("email_not_verified");
   return { email: emailOf(payload), mfa: payload.acr === "mfa", provider: null };
 }
 

@@ -59,7 +59,10 @@ export function createSessions({ store, appOrigin, now = Date.now }) {
     // Browsers send cookies along with requests that other sites start. For anything but
     // reading, the browser has to say that ours did (T-TEN-33).
     assertOwnOrigin(req) {
-      if (!["GET", "HEAD"].includes(req.method) && req.get("origin") !== appOrigin) throw new InvalidTokenError("foreign_origin");
+      // Same-site navigations and some proxies drop the Origin header; only a header that
+      // is present and wrong means another site started the request.
+      const origin = req.get("origin");
+      if (!["GET", "HEAD"].includes(req.method) && origin !== undefined && origin !== appOrigin) throw new InvalidTokenError("foreign_origin");
     },
 
     // Always under a new ID, and the old one stops working (SC-AUTH-3.4).

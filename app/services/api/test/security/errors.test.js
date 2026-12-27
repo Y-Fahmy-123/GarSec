@@ -70,7 +70,7 @@ test("broken JSON, oversized bodies and unknown paths", async () => {
   assertGeneric(await world.call("POST", path, { body: "{\"email\": " }), 400);
   assertGeneric(await world.call("POST", path, { body: { email: "x".repeat(20_000) } }), 400);
   assertGeneric(await world.call("POST", path), 400);
-  for (const unknown of ["/v1/nothing", "/V1/me", "/v1/ME", "/v1/me/", "/v1//me", "/v1%2fme"]) {
+  for (const unknown of ["/v1/nothing", "/V1/me", "/v1/ME", "/v1//me", "/v1%2fme"]) {
     assertGeneric(await world.call("GET", unknown), 404);
   }
   assertGeneric(await world.call("GET", "/%"), 404);

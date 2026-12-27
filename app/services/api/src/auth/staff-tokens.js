@@ -8,7 +8,8 @@ export function createStaffTokenVerifier({ url, staff: { realm, issuer, audience
   return createVerifier({ url, audience, realms: [[{ realm, issuer }, readStaff]] }, http);
 
   function readStaff({ acr, email, name, preferred_username: username }) {
-    if (acr !== "passkey") throw new InvalidTokenError("no_passkey");
+    // A passkey, or an authenticator-app MFA step, both of which the staff realm demands.
+    if (acr !== "passkey" && acr !== "mfa") throw new InvalidTokenError("no_passkey");
     // Every staff account has an address here, so everyone with one is known to be staff
     // (backoffice.js).
     if (typeof email !== "string" || !email.toLowerCase().endsWith(`@${emailDomain}`)) throw new InvalidTokenError("not_a_staff_address");

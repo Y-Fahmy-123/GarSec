@@ -26,9 +26,9 @@ rules:
     verbs: ["get", "list", "watch", "create", "update", "patch"]
   - apiGroups: [""]
     resources: ["secrets"]
-    # Create and update secrets, but NOT read them back out (no get/list):
-    # the deployer writes secrets from CI, it doesn't exfiltrate existing ones.
-    verbs: ["create", "update", "patch"]
+    # Create and update secrets, and read one back to diff it before patching, so an
+    # unchanged secret isn't rewritten on every deploy. No list/watch: one at a time by name.
+    verbs: ["get", "create", "update", "patch"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
     verbs: ["get", "list", "create", "update", "patch"]

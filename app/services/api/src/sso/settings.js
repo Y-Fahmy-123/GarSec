@@ -18,7 +18,9 @@ export function createSsoSettings({ database, keycloak, publicHttp, ssoIssuer, n
       if (status !== 200) throw badRequest();
       metadata = JSON.parse(text);
       if (metadata?.issuer !== issuer) throw badRequest();
-      for (const key of ["authorization_endpoint", "token_endpoint", "jwks_uri"]) await publicHttp.check(metadata[key]);
+      // The endpoints the browser is sent to. Keycloak fetches the JWKS itself over its own
+      // connection, so it isn't part of the browser-facing redirect surface checked here.
+      for (const key of ["authorization_endpoint", "token_endpoint"]) await publicHttp.check(metadata[key]);
     } catch (error) {
       // One answer for every failure, so it can't be used to look around
       // Duebird's network (T-IDN-21).

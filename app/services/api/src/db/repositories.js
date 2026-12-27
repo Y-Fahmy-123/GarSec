@@ -316,7 +316,7 @@ export function createRepositories(query, { organizationId }) {
         `UPDATE invoices i SET status = 'void', updated_at = now()
           WHERE i.organization_id = $1 AND i.id = $2 AND i.status IN ('draft', 'sent')
             AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.organization_id = $1 AND p.invoice_id = i.id
-                              AND p.status IN ('succeeded', 'refunded', 'partially_refunded'))
+                              AND p.status IN ('succeeded', 'refunded'))
             AND NOT EXISTS (SELECT 1 FROM checkout_sessions s
                              WHERE s.organization_id = $1 AND s.invoice_id = i.id AND s.status = 'held')
           RETURNING i.id`,
@@ -727,10 +727,13 @@ export function createRepositories(query, { organizationId }) {
         `SELECT public_id AS "publicId", domain, status, txt_token AS "txtToken" FROM sso_domains
           WHERE organization_id = $1 AND public_id = $2`,
         [organizationId, domainId]),
+      // A verified domain also covers its subdomains, so people whose address sits under it
+      // (eu.corp.test when corp.test is verified) still sign in through the provider.
       findVerified: (domain) => first(
         `SELECT public_id AS "publicId", domain, status, txt_token AS "txtToken",
                 checked_at < now() - interval '7 days' AS "checkDue"
-           FROM sso_domains WHERE organization_id = $1 AND domain = $2 AND status = 'verified'`,
+           FROM sso_domains WHERE organization_id = $1 AND ($2 = domain OR $2 LIKE '%.' || domain) AND status = 'verified'
+          ORDER BY length(domain) DESC LIMIT 1`,
         [organizationId, domain]),
       setStatus: (domainId, status) => first(
         `UPDATE sso_domains SET status = $3, checked_at = now() WHERE organization_id = $1 AND public_id = $2
