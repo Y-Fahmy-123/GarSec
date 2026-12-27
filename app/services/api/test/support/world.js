@@ -37,7 +37,7 @@ const unlimited = { hit: async () => ({ count: 1, resetMs: 1 }) };
 
 export async function startWorld({
   wrapDatabase = (database) => database, rateLimitStore = unlimited, trustedProxies, decide, taxRate,
-  publicHttp = createPublicClient(),
+  publicHttp = createPublicClient(), wrapVerifyToken = (verify) => verify,
 } = {}) {
   const [db, keycloak] = await Promise.all([startDatabase(), startKeycloak()]);
   const http = createSafeClient({ allowedOrigins: [keycloak.config.url], internal: true });
@@ -83,8 +83,8 @@ export async function startWorld({
       },
     },
     keycloak: createKeycloak(keycloak.config, http),
-    verifyToken: createTokenVerifier(keycloak.config, http),
-    mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice") },
+    verifyToken: wrapVerifyToken(createTokenVerifier(keycloak.config, http)),
+    mailer: { signup: deliver("signup"), invite: deliver("invite"), ownerNotice: deliver("ownerNotice"), moneyNotice: deliver("moneyNotice") },
     publicHttp,
     resolveTxt: async (name) => {
       const value = dns.get(name);
@@ -219,8 +219,8 @@ export async function startWorld({
     issue: (invoiceId, status = "sent") =>
       db.inspect("UPDATE invoices SET status = $2, issued_at = now() WHERE public_id = $1", [invoiceId, status]),
     pay: (invoiceId, status = "succeeded", amount = 1) => db.inspect(
-      `INSERT INTO payments (organization_id, invoice_id, amount, currency, status)
-       SELECT organization_id, id, $2, currency, $3 FROM invoices WHERE public_id = $1`, [invoiceId, amount, status]),
+      `INSERT INTO payments (organization_id, invoice_id, amount, currency, status, provider_payment_id)
+       SELECT organization_id, id, $2, currency, $3, 'pay_' || gen_random_uuid() FROM invoices WHERE public_id = $1 RETURNING public_id`, [invoiceId, amount, status]),
 
     // Sets up single sign-on for an organization, with one verified domain.
     async enableSso(orgId, ownerEmail, domain, { enforced = false } = {}) {

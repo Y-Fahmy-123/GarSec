@@ -11,6 +11,8 @@ app.conf.beat_schedule = {
     # A job that waited this long is useless: the next one is already there.
     "sweep-sends": {"task": "general.sweep_sends", "schedule": 60, "options": {"queue": "general", "expires": 60}},
     "sweep-pdfs": {"task": "general.sweep_pdfs", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    # The API can't start a money job, so this is how long a refund waits at most.
+    "sweep-refunds": {"task": "money.sweep_refunds", "schedule": 15, "options": {"queue": "money", "expires": 15}},
     # Asked every hour, done once a day. So an hour in which the scheduler, the
     # worker or the provider was down is made up for in the next one.
     "reconcile": {"task": "money.reconcile", "schedule": crontab(minute=5), "options": {"queue": "money", "expires": 3600}},

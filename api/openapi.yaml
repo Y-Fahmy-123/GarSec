@@ -1531,7 +1531,11 @@ paths:
       operationId: createRefund
       tags:
       - Payments
-      description: Refundable amount = captured amount minus earlier refunds. Requires MFA in the current session.
+      description: >-
+        Refundable amount = captured amount minus earlier refunds, those still pending included. Requires an MFA check in
+        the last 10 minutes. An API token can't do MFA, so refunds made with one are limited to 5 a day per organization
+        and each is emailed to the owners. Any organization can make 20 a day. The refund starts as pending; the provider
+        performs it shortly after.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/paymentId'
@@ -1553,7 +1557,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Refund'
         '409':
-          description: Amount exceeds what is refundable
+          description: Amount exceeds what is refundable, the payment can't be refunded, or the Idempotency-Key was used for a different request
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1576,6 +1580,9 @@ paths:
       operationId: createCreditNote
       tags:
       - Payments
+      description: >-
+        Lowers what is owed. Whatever is more than that, which on a paid invoice is all of it, becomes the customer's
+        credit balance. The invoice's status doesn't change. At most 50 a day per organization.
       parameters:
       - $ref: '#/components/parameters/orgId'
       - $ref: '#/components/parameters/invoiceId'
@@ -1597,7 +1604,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreditNote'
         '409':
-          description: Amount exceeds the invoice's outstanding balance
+          description: Amount exceeds the invoice total minus earlier credit notes, the invoice can't be credited, or the Idempotency-Key was used for a different request
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -2755,7 +2762,7 @@ components:
         type: string
         minLength: 16
         maxLength: 64
-      description: Repeating a request with the same key returns the first result.
+      description: Repeating a request with the same key returns the first result. The same key with a different request is refused with 409.
   schemas:
     Role:
       type: string

@@ -2,6 +2,7 @@
 // comes from security/test-plan/authorization-matrix.csv, none from the code.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parse } from "yaml";
 import { decide, policy } from "../../src/auth/policy.js";
@@ -115,18 +116,28 @@ const requests = {
   },
   sendInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org, { customerId: (await world.addCustomer(org, { email: "payer@x.test" })).id })).id }),
   voidInvoice: async (org) => ({ invoiceId: (await world.addInvoice(org)).id }),
+  createRefund: async (org) => {
+    const [{ public_id: paymentId }] = await world.pay((await world.addInvoice(org)).id, "succeeded", 500);
+    return { paymentId, body: { amount: 100, reason: "Damaged" }, headers: { "idempotency-key": randomUUID() } };
+  },
+  createCreditNote: async (org) => {
+    const { id } = await world.addInvoice(org);
+    await world.issue(id);
+    return { invoiceId: id, body: { amount: 100, reason: "Discount" }, headers: { "idempotency-key": randomUUID() } };
+  },
+  listCreditNotes: () => ({}),
   bulkInvoices: async (org) => ({ body: { action: "void", invoiceIds: [(await world.addInvoice(org)).id] } }),
 };
 const servedPaths = () => world.app._router.stack.filter((layer) => layer.route).flatMap(({ route }) =>
   Object.keys(route.methods).map((method) => `${method.toUpperCase()} ${route.path.replace(/:(\w+)/g, "{$1}")}`));
 const served = () => matrix.filter((row) => servedPaths().includes(`${row.method} ${row.path}`));
 
-const send = (row, { body, ...ids }, token, orgId = a.id) => world.call(row.method,
-  row.path.replace(/{(\w+)}/g, (_all, name) => ({ orgId, ...ids })[name]), { token, body });
+const send = (row, { body, headers, ...ids }, token, orgId = a.id) => world.call(row.method,
+  row.path.replace(/{(\w+)}/g, (_all, name) => ({ orgId, ...ids })[name]), { token, body, headers });
 
 // Everything a refused request might have changed.
 const snapshot = async () => JSON.stringify(await Promise.all(
-  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "invoice_pdfs"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
+  ["organizations", "memberships", "invites", "sso_configs", "sso_domains", "customers", "invoices", "invoice_line_items", "payments", "invoice_sends", "invoice_pdfs", "refunds", "credit_notes", "idempotency_keys"].map((table) => world.db.inspect(`SELECT * FROM ${table} ORDER BY 1`))));
 
 function assertCell(res, expected, label) {
   if (expected === "allow") return assert.ok(res.status >= 200 && res.status < 300, `${label}: ${res.status} ${res.text}`);
@@ -154,7 +165,7 @@ test("every served operation answers every caller as the matrix says", async () 
       cells += 1;
     }
   }
-  assert.equal(cells, 23 * 12);
+  assert.equal(cells, 26 * 12);
 });
 
 test("another organization's ID in the caller's own path is a 404", async () => {

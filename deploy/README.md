@@ -60,7 +60,7 @@ image.digest must be a sha256:... digest, not a tag (T-CICD-13)
 | `duebird_api` | Use the tables. Not an owner, not a superuser, no `BYPASSRLS`, so row-level security applies | The API |
 | `duebird_payments` | Record provider events and payments, and mark invoices paid | The API's payment event handler |
 | `duebird_worker` | Send invoices, one organization at a time | `worker-general` |
-| `duebird_recon` | Read every organization's payments, and write reconciliation results | `worker-money` |
+| `duebird_recon` | Read every organization's payments and refunds, settle refunds, and write reconciliation results | `worker-money` |
 | `keycloak` | Its own `keycloak` database and nothing in `duebird` (T-IDN-23) | Keycloak |
 
 The scripts in [`duebird-data/files/`](duebird-data/files/) create them **once, on an empty volume**. Changing a script or a password in the secret doesn't change a database that already exists. The volume survives scaling to zero and `helm uninstall`.

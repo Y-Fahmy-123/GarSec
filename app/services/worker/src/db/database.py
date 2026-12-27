@@ -13,8 +13,8 @@ def connect(settings, **options):
     return psycopg.connect(**settings, row_factory=dict_row, connect_timeout=3, options="-c statement_timeout=30000", **options)
 
 
-class Database:
-    """For worker-general, as duebird_worker."""
+class TenantDatabase:
+    """One transaction at a time, each inside one organization."""
 
     def __init__(self, settings):
         self._settings = settings
@@ -23,6 +23,16 @@ class Database:
     def _transaction(self):
         with connect(self._settings) as connection:  # commits, or rolls back on an error
             yield connection
+
+    @contextmanager
+    def _inside(self, organization_id, repository):
+        with self._transaction() as connection:
+            connection.execute("SELECT set_config('app.current_org', %s, true)", [str(organization_id)])
+            yield repository(connection, organization_id)
+
+
+class Database(TenantDatabase):
+    """For worker-general, as duebird_worker."""
 
     def organization_of_send(self, send_id):
         with self._transaction() as connection:
@@ -40,17 +50,26 @@ class Database:
         with self._transaction() as connection:
             return [str(row["id"]) for row in connection.execute("SELECT take_due_invoice_pdfs(%s) AS id", [at_most])]
 
-    @contextmanager
-    def _inside(self, organization_id, repository):
-        with self._transaction() as connection:
-            connection.execute("SELECT set_config('app.current_org', %s, true)", [str(organization_id)])
-            yield repository(connection, organization_id)
-
     def organization(self, organization_id):
         return self._inside(organization_id, Sends)
 
     def pdfs(self, organization_id):
         return self._inside(organization_id, Pdfs)
+
+
+class RefundDatabase(TenantDatabase):
+    """For worker-money, as duebird_recon."""
+
+    def organization_of_refund(self, refund_id):
+        with self._transaction() as connection:
+            return connection.execute("SELECT resolve_refund(%s) AS id", [refund_id]).fetchone()["id"]
+
+    def take_due_refunds(self, at_most):
+        with self._transaction() as connection:
+            return [str(row["id"]) for row in connection.execute("SELECT take_due_refunds(%s) AS id", [at_most])]
+
+    def organization(self, organization_id):
+        return self._inside(organization_id, Refunds)
 
 
 class Repository:
@@ -167,9 +186,32 @@ class Pdfs(Repository):
                 WHERE organization_id = %(organization)s AND id = %(pdf)s AND status = 'queued'""", pdf=pdf["id"], minutes=minutes)
 
 
+class Refunds(Repository):
+    def start(self, refund_id):
+        """What to refund, or None if that's settled or not this organization's. Counts
+        the attempt, and says when to look again if this one gets no answer."""
+        refund = self._run(
+            """SELECT id, payment_id, amount, attempts FROM refunds
+                WHERE organization_id = %(organization)s AND public_id = %(refund)s AND status = 'pending' FOR UPDATE""", refund=refund_id).fetchone()
+        if not refund:
+            return None
+        self._run(
+            """UPDATE refunds SET attempts = attempts + 1, next_attempt_at = now() + make_interval(mins => %(minutes)s)
+                WHERE organization_id = %(organization)s AND id = %(refund)s""", refund=refund["id"], minutes=min(2 ** min(refund["attempts"] + 1, 10), 60))
+        payment = self._run(
+            "SELECT provider_payment_id, currency FROM payments WHERE organization_id = %(organization)s AND id = %(payment)s", payment=refund["payment_id"]).fetchone()
+        return {"amount": refund["amount"], "attempts": refund["attempts"], **payment}
+
+    def settle(self, refund_id, status, provider_refund_id):
+        """Also sets the payment's state. The function works in this transaction's
+        organization, on a pending refund only."""
+        return self._run("SELECT settle_refund(%(refund)s, %(status)s, %(provider_id)s) AS done",
+                         refund=refund_id, status=status, provider_id=provider_refund_id).fetchone()["done"]
+
+
 class ReconciliationDatabase:
     """For worker-money, as duebird_recon: reads every organization's payments and
-    nothing else about them (ADR-002)."""
+    refunds, and nothing else about them (ADR-002)."""
 
     def __init__(self, settings):
         self._settings = settings
@@ -196,8 +238,13 @@ class Run:
         self._connection = connection
 
     def payments(self):
-        # nosemgrep: sql-without-organization -- reconciliation compares every organization's payments (ADR-002)
-        return self._connection.execute("SELECT public_id, provider_payment_id, amount, currency, status, created_at FROM payments").fetchall()
+        """`refunded` is done, and `refunding` was asked for and may be done."""
+        return self._connection.execute(
+            """SELECT p.public_id, p.provider_payment_id, p.amount, p.currency, p.status, p.created_at,
+                      coalesce(sum(r.amount) FILTER (WHERE r.status = 'succeeded'), 0)::bigint AS refunded,
+                      coalesce(sum(r.amount) FILTER (WHERE r.status = 'pending'), 0)::bigint AS refunding
+                 FROM payments p LEFT JOIN refunds r ON r.organization_id = p.organization_id AND r.payment_id = p.id
+                GROUP BY p.id""").fetchall()
 
     def finish(self, compared, findings):
         run = self._connection.execute(

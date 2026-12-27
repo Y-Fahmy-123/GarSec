@@ -32,8 +32,10 @@ def compare(ours, theirs, cutoff):
         status = "succeeded" if payment["status"] in REFUNDED else payment["status"]
         if status != other["status"] and payment["created_at"] < cutoff:
             report("status_differs", payment, other, payment["status"], other["status"])
-        if (payment["status"] in REFUNDED) != (other["refunded"] > 0):
-            report("refund_differs", payment, other, payment["status"], str(other["refunded"]))
+        # One that is on its way may already have arrived there.
+        low, high = payment["refunded"], payment["refunded"] + payment["refunding"]
+        if not low <= other["refunded"] <= high or (payment["status"] in REFUNDED) != (low > 0):
+            report("refund_differs", payment, other, f"{low} {payment['status']}", str(other["refunded"]))
     for other in theirs.values():
         if other["id"] not in known and other["created_at"] < cutoff:
             report("only_theirs", other=other, their=f"{other['amount']} {other['currency']}")

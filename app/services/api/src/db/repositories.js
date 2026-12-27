@@ -34,6 +34,14 @@ const INVOICE_SORTS = Object.freeze({
 export function createRepositories(query, { organizationId }) {
   const first = async (text, values) => (await query(text, values)).rows[0] ?? null;
 
+  // Makes requests that count towards a daily limit take turns, so each sees the
+  // ones before it. NO KEY, because every new row that names the organization holds
+  // a key lock on it, and two requests that each hold one would block each other.
+  // Take it after the locks on customers and invoices.
+  const lockOrganization = () => query(
+    // nosemgrep: sql-without-organization -- this table's own ID is the organization
+    "SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE", [organizationId]);
+
   const members = {
     async list() {
       const { rows } = await query(
@@ -285,8 +293,7 @@ export function createRepositories(query, { organizationId }) {
       // organization, so requests at the same moment can't each pass. An address
       // that was deleted still counts, as one of its own.
       async recipientsToday(recipient) {
-        // nosemgrep: sql-without-organization -- this table's own ID is the organization
-        await query("SELECT id FROM organizations WHERE id = $1 FOR UPDATE", [organizationId]);
+        await lockOrganization();
         const { count } = await first(
           `SELECT CASE WHEN EXISTS (SELECT 1 FROM invoices WHERE organization_id = $1 AND status = 'paid') THEN NULL ELSE
               (SELECT count(DISTINCT lower(recipient)) FILTER (WHERE lower(recipient) <> lower($2))
@@ -325,6 +332,66 @@ export function createRepositories(query, { organizationId }) {
            SELECT l.organization_id, l.id, $3 FROM pay_links l WHERE l.organization_id = $1 AND l.report_token_hash = $2
            ON CONFLICT DO NOTHING`,
           [organizationId, reportTokenHash, reason]);
+      },
+    },
+    payments: {
+      find: (paymentId) => first(
+        `SELECT public_id AS "publicId", currency FROM payments WHERE organization_id = $1 AND public_id = $2`, [organizationId, paymentId]),
+    },
+    // This role can't write refunds or credit notes. The functions of migration
+    // 007 do, for the organization of the transaction, after checking the amount
+    // under a lock. Each answers with an outcome.
+    refunds: {
+      // In the last 24 hours, whatever became of them.
+      async countToday() {
+        await lockOrganization();
+        const { all, withToken } = await first(
+          `SELECT count(*) AS "all", count(*) FILTER (WHERE via_api_token) AS "withToken" FROM refunds
+            WHERE organization_id = $1 AND requested_at > now() - interval '24 hours'`,
+          [organizationId]);
+        return { all: Number(all), withToken: Number(withToken) };
+      },
+      request: ({ paymentId, amount, reason, requestedBy, viaApiToken }) => first(
+        `SELECT outcome, refund_id AS "publicId", refund_time AS "createdAt" FROM request_refund($1, $2, $3, $4, $5)`,
+        [paymentId, amount, reason, requestedBy, viaApiToken]),
+    },
+    creditNotes: {
+      async countToday() {
+        await lockOrganization();
+        const { count } = await first(
+          "SELECT count(*) AS count FROM credit_notes WHERE organization_id = $1 AND created_at > now() - interval '24 hours'",
+          [organizationId]);
+        return Number(count);
+      },
+      issue: ({ invoiceId, amount, reason, createdBy }) => first(
+        `SELECT outcome, note_id AS "publicId", note_time AS "createdAt" FROM issue_credit_note($1, $2, $3, $4)`,
+        [invoiceId, amount, reason, createdBy]),
+      find: (creditNoteId) => first(
+        "SELECT id FROM credit_notes WHERE organization_id = $1 AND public_id = $2", [organizationId, creditNoteId]),
+      // `cursor` is the ID of the last one on the page before.
+      async list({ cursor = null, limit }) {
+        const { rows } = await query(
+          `SELECT n.public_id AS "publicId", i.public_id AS "invoicePublicId", n.amount, n.created_at AS "createdAt"
+             FROM credit_notes n JOIN invoices i ON i.organization_id = $1 AND i.id = n.invoice_id
+            WHERE n.organization_id = $1
+              AND ($2::uuid IS NULL OR n.id > (SELECT p.id FROM credit_notes p WHERE p.organization_id = $1 AND p.public_id = $2::uuid))
+            ORDER BY n.id LIMIT $3`,
+          [organizationId, cursor, limit]);
+        return rows;
+      },
+    },
+    // Use them through src/idempotency.js.
+    idempotency: {
+      // Null if the key is taken. Waits for a transaction that is taking it now.
+      claim: (key, fingerprint) => first(
+        `INSERT INTO idempotency_keys (organization_id, key, fingerprint) VALUES ($1, $2, $3)
+         ON CONFLICT (organization_id, key) DO NOTHING RETURNING id`,
+        [organizationId, key, fingerprint]),
+      find: (key) => first(
+        "SELECT fingerprint, answer FROM idempotency_keys WHERE organization_id = $1 AND key = $2", [organizationId, key]),
+      async finish(key, answer) {
+        await query("UPDATE idempotency_keys SET answer = $3 WHERE organization_id = $1 AND key = $2",
+          [organizationId, key, JSON.stringify(answer)]);
       },
     },
     // Lock the invoice before using these.

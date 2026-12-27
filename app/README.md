@@ -5,8 +5,8 @@ minimal API that exists to prove the pipeline (commit → build → deploy to
 staging by digest). Real features arrive sprint by sprint.
 
 - [`CLAUDE.md`](CLAUDE.md) — how the team codes. The paved-road rules every feature follows.
-- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, and sprint 4: logos and invoice PDFs.
-- [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices, asks for their tax and makes their PDFs, `worker-money` reconciles payments, and a scheduler.
+- `services/api` — the API service (Node 22, Express). `/healthz` and `/` (the running build), plus sprint 1: signup, memberships and roles, invites, and single sign-on settings, and sprint 2: customers and invoices (drafts, search, bulk actions, voiding), sprint 3: sending invoices, pay links, checkout and payment events, sprint 4: logos and invoice PDFs, and sprint 5: refunds and credit notes.
+- [`services/worker`](services/worker/) — background jobs in Python: `worker-general` sends invoices, asks for their tax and makes their PDFs, `worker-money` makes refunds and reconciles payments, and a scheduler.
 - [`services/renderer`](services/renderer/) — HTML in, PDF out, with no secrets and no network.
 - [`thirdparty/payment-provider`](thirdparty/payment-provider/) — a mock payment provider. No cards, no money. [`tax-provider`](thirdparty/tax-provider/) is a mock too, and can play a bad vendor.
 - `services/keycloak` — Keycloak with Duebird's own sign-in steps: emailed links, social sign-in with verified emails only, and MFA after any of them.
@@ -26,6 +26,9 @@ Every feature uses these. `make test` fails if code goes around them.
 | Send email | `createMailer` in `src/mail/` | Plain text. Tokens go after the `#` in links |
 | Do work in the background | Record it in a table, commit, then `jobs.publish` in `src/jobs/`, with the row's ID only | The worker acts on the row, never on the job. It must be safe to run twice |
 | Record a payment | Only `src/payments/events.js`, through `src/db/payment-events.js` | No other code, and no other database role, can mark an invoice paid |
+| Give money back | `request_refund` and `issue_credit_note` in the database, through `refunds` and `creditNotes` in `src/db/repositories.js` | They check the amount under a row lock. No service can write those tables, `amount_credited` or `credit_balance` itself |
+| Make a request safe to repeat | `requireIdempotencyKey` on the route, then `once` in `src/idempotency.js` around the work, inside its transaction | The first answer is final. The same key for another request is a 409 |
+| Limit something per day | Count the rows in the transaction that adds one, after `lockOrganization` in `src/db/repositories.js` | Take that lock after those on customers and invoices |
 | Store or serve a file | `src/files/`: `files.put`, then `files.link` after loading the row in its organization | A key is made of IDs only. Files are downloads, never pages |
 | Accept an image | `readImage` in `src/files/images.js` | The bytes decide, and only the picture is kept |
 | Put text in a PDF | `src/documents/` in the worker | Every value is escaped. `safe` and `Markup` are banned |

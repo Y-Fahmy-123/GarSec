@@ -329,3 +329,15 @@ test("no pay token, link or signature is ever logged (SC-X.9, SC-X.16)", async (
   const text = JSON.stringify(world.logs);
   for (const secret of [invoice.payToken, invoice.reportToken, "/checkout/", "v1="]) assert.ok(!text.includes(secret), secret);
 });
+
+test("the API's provider key can't refund or see refunds, and the mock refunds once for each key", async () => {
+  const session = await open(await issued());
+  await fetch(`http://127.0.0.1:${world.mock.server.address().port}/checkout/${session.id}/pay`, { method: "POST", redirect: "manual" });
+  const payment = world.mock.state.payments.find(({ sessionId }) => sessionId === session.id);
+  const refund = async (key, amount, secret = world.secrets.secretKey) => (await fetch(`http://127.0.0.1:${world.mock.server.address().port}/v1/refunds`, {
+    method: "POST", headers: { authorization: `Bearer ${secret}`, "idempotency-key": key },
+    body: JSON.stringify({ reference: key, paymentId: payment.id, amount, currency: "USD" }) })).status;
+  assert.equal(await refund("r1", 1000, world.secrets.checkoutKey), 403);
+  assert.deepEqual([await refund("r1", 1000), await refund("r1", 1000), await refund("r1", 999), await refund("r2", 1501), await refund("r2", 1500)], [200, 200, 409, 422, 200]);
+  assert.equal(payment.amountRefunded, TOTAL);
+});

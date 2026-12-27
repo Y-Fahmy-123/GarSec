@@ -5,7 +5,7 @@ Duebird's background jobs ([ADR-004](../../../docs/adr/ADR-004-job-queue.md)): P
 | Process | Jobs | Database role | Secrets |
 |---|---|---|---|
 | `worker-general` (`src/general.py`) | `general.send_invoice`, `general.render_pdf`, and a sweep for each | `duebird_worker` | Its own Redis, database and file store passwords, and the tax provider's key |
-| `worker-money` (`src/money.py`) | `money.reconcile`, `money.purge_events` | `duebird_recon` | The same, and **the payment provider's key** |
+| `worker-money` (`src/money.py`) | `money.refund` and its sweep, `money.reconcile`, `money.purge_events` | `duebird_recon` | The same, and **the payment provider's key** |
 | `scheduler` (`src/beat.py`) | None. Adds the recurring ones to the queues | None | Its Redis password |
 
 The other two refuse to start if they are given the provider's key.

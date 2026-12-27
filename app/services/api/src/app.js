@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import { createCallerResolver } from "./auth/callers.js";
 import { createAuth } from "./auth/middleware.js";
-import { createValidator, refuseBody, validateBody, validatePath, validateQuery } from "./contract.js";
+import { isApiToken } from "./auth/policy.js";
+import { createValidator, refuseBody, requireIdempotencyKey, validateBody, validatePath, validateQuery } from "./contract.js";
 import { createCustomers } from "./customers/customers.js";
 import { ApiError, badRequest, notFound, unavailable } from "./errors.js";
 import { createDocuments } from "./files/documents.js";
 import { OutboundError } from "./http/safe-client.js";
+import { createCreditNotes } from "./invoices/credit-notes.js";
 import { createInvoices } from "./invoices/invoices.js";
 import { createSending } from "./invoices/sending.js";
 import { describeError, log as defaultLog } from "./log.js";
@@ -14,6 +16,7 @@ import { createMembers } from "./organizations/members.js";
 import { createSignup } from "./organizations/signup.js";
 import { createPaymentEventHandler } from "./payments/events.js";
 import { createPayPage } from "./payments/pay-page.js";
+import { createRefunds } from "./payments/refunds.js";
 import { createRateLimiter } from "./ratelimit/limiter.js";
 import { createDomains } from "./sso/domains.js";
 import { createSsoSettings } from "./sso/settings.js";
@@ -31,13 +34,15 @@ export function createApp({
   app.enable("strict routing");
   app.set("trust proxy", trustedProxies);
 
-  // Owners hear about security changes (SC-AUTH-3.5). Sent after the change.
-  function notifyOwners(membership, change, requestId) {
+  // Sent after the change, by the mailer's method of that name.
+  const toOwners = (notice) => (membership, change, requestId) => {
     database.withOrganization(membership, ({ members }) => members.ownerEmails())
       .then((emails) => Promise.all(emails.map((email) =>
-        mailer.ownerNotice({ email, organizationName: membership.organizationName, change }))))
+        mailer[notice]({ email, organizationName: membership.organizationName, change }))))
       .catch((error) => log("org.owner_notice_failed", { requestId, ...describeError(error) }));
-  }
+  };
+  const notifyOwners = toOwners("ownerNotice"); // security changes (SC-AUTH-3.5)
+  const tellOwners = toOwners("moneyNotice"); // refunds and credit notes (SC-RFD-1.4)
 
   const domains = createDomains({ database, notifyOwners, log, resolveTxt });
   const sso = createSsoSettings({ database, keycloak, publicHttp, ssoIssuer, notifyOwners, log });
@@ -47,6 +52,8 @@ export function createApp({
   const documents = createDocuments({ database, files, jobs, log });
   const payPage = createPayPage({ database, provider, documents, log });
   const invoices = createInvoices({ database, payPage, log, taxRate });
+  const creditNotes = createCreditNotes({ database, payPage, tellOwners, log });
+  const refunds = createRefunds({ database, tellOwners, log });
   const sending = createSending({ database, jobs, log });
   const receivePaymentEvent = createPaymentEventHandler({ paymentEvents, secrets: webhookSecrets, validate: createValidator("ProviderEvent"), log });
   const { identify, authenticate, authorize, authorizeGrant } = createAuth({
@@ -182,6 +189,25 @@ export function createApp({
     await sending.request({ membership, invoiceId, sender: req.caller.user }, req.id);
     // Still a draft: the worker issues it when the email goes out.
     res.status(202).json(await invoices.get({ membership, invoiceId }));
+  }));
+
+  // Their limits are per flow and count in the transaction that moves the money
+  // (`money` in sensitive-flows.md).
+  app.post("/v1/orgs/:orgId/payments/:paymentId/refunds", ...inOrganization("createRefund"), json, validateBody("RefundCreate"), requireIdempotencyKey,
+    handle(async (req, res) => {
+      res.status(201).json(await refunds.request({
+        membership: req.membership, paymentId: req.params.paymentId, fields: req.body, requester: req.caller.user,
+        viaApiToken: isApiToken(req.session), idempotencyKey: req.idempotencyKey,
+      }, req.id));
+    }));
+  app.post("/v1/orgs/:orgId/invoices/:invoiceId/credit-notes", ...inOrganization("createCreditNote"), json, validateBody("CreditNoteCreate"),
+    requireIdempotencyKey, handle(async (req, res) => {
+      res.status(201).json(await creditNotes.issue({
+        membership: req.membership, invoiceId: req.params.invoiceId, fields: req.body, issuer: req.caller.user, idempotencyKey: req.idempotencyKey,
+      }, req.id));
+    }));
+  app.get("/v1/orgs/:orgId/credit-notes", ...inOrganization("listCreditNotes"), validateQuery("cursor", "limit"), handle(async (req, res) => {
+    res.json(await creditNotes.list(req));
   }));
 
   // A link that works for 5 minutes, or "ask again shortly" while the PDF is made.

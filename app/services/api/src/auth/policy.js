@@ -7,6 +7,8 @@ const bookkeepers = ["owner", "accountant"];
 const owners = ["owner"];
 
 // `freshMfa`: also needs an MFA check within the last 10 minutes (SC-AUTH-3.5).
+// `tokensWithoutMfa`: except for an API token, which can't do one. The operation
+// then has its own, lower limit for tokens.
 export const policy = {
   getOrg: { roles: everyone },
   updateOrg: { roles: owners },
@@ -37,7 +39,7 @@ export const policy = {
   getAttachment: { roles: everyone },
   deleteAttachment: { roles: bookkeepers },
   listPayments: { roles: everyone },
-  createRefund: { roles: bookkeepers },
+  createRefund: { roles: bookkeepers, freshMfa: true, tokensWithoutMfa: true },
   createCreditNote: { roles: bookkeepers },
   listCreditNotes: { roles: everyone },
   listWebhookEndpoints: { roles: owners },
@@ -65,11 +67,16 @@ export const MFA_MAX_AGE_SECONDS = 10 * 60;
 export const hasFreshMfa = ({ mfa, signedInAt }, now = Date.now()) =>
   mfa === true && now / 1000 - signedInAt <= MFA_MAX_AGE_SECONDS;
 
+// Set by whatever verifies API tokens, once they exist (E13). Sessions from
+// Keycloak never have it, so until then this is always false.
+export const isApiToken = (session) => session?.apiToken === true;
+
 // Resolves to "allow", "not_found" or "mfa_required".
 export function decide({ operation, role, session, now }) {
   const rule = Object.hasOwn(policy, operation) ? policy[operation] : null;
   if (!rule || !rule.roles.includes(role)) return "not_found";
-  if (rule.freshMfa && !hasFreshMfa(session, now)) return "mfa_required";
+  const mfaApplies = rule.freshMfa && !(rule.tokensWithoutMfa && isApiToken(session));
+  if (mfaApplies && !hasFreshMfa(session, now)) return "mfa_required";
   return "allow";
 }
 
