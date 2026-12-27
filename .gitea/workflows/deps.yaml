@@ -8,6 +8,30 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  # Chromium and the system libraries under it aren't in any lock file.
+  trivy-renderer-image:
+    runs-on: build
+    steps:
+      - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
+      - name: trivy image (warn-only)
+        env:
+          IMAGE: aquasec/trivy@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7  # 0.58.1
+        run: |
+          docker build -t renderer:scan app/services/renderer
+          tar=$(mktemp) log=$(mktemp)
+          docker save renderer:scan -o "$tar" && chmod a+r "$tar"
+          cid=$(docker create "$IMAGE" image --input /renderer.tar --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 10)
+          docker cp "$tar" "$cid:/renderer.tar"
+          status=0
+          docker start -a "$cid" > "$log" 2>&1 || status=$?
+          docker rm -f "$cid" >/dev/null
+          cat "$log"
+          if [ "$status" -eq 10 ]; then
+            echo "::warning::Trivy found fixable High or Critical flaws in the renderer image (warn-only for now)"
+          elif [ "$status" -ne 0 ]; then
+            echo "::warning::renderer image scan is INCOMPLETE: Trivy exited $status"
+          fi
   trivy-fs:
     runs-on: build
     steps:

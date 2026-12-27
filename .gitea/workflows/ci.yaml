@@ -26,25 +26,34 @@ jobs:
         run: make -C app install SERVICE=api
       - name: test
         run: make -C app test SERVICE=api
+      # They're built again when published. This only shows early that they can be.
+      - name: build the mock vendors
+        run: |
+          docker build app/thirdparty/payment-provider
+          docker build app/thirdparty/tax-provider
 
-  # With its own PostgreSQL and Redis, in the runner's Docker.
-  test-worker:
+  # Each with the services it needs, in the runner's Docker.
+  test-containers:
     runs-on: build
+    strategy:
+      matrix: { service: [worker, renderer] }
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: test
-        run: make -C app test SERVICE=worker
+        run: make -C app test SERVICE=${{ matrix.service }}
 
   publish-and-deploy:
     # Only on a push to main. Pull requests never reach this job, so a PR never
     # touches the registry token or the kubeconfig.
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: [build-test, test-worker]
+    needs: [build-test, test-containers]
     runs-on: deploy
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       keycloak-digest: ${{ steps.push.outputs.keycloak-digest }}
       worker-digest: ${{ steps.push.outputs.worker-digest }}
+      renderer-digest: ${{ steps.push.outputs.renderer-digest }}
+      tax-provider-digest: ${{ steps.push.outputs.tax-provider-digest }}
       payment-provider-digest: ${{ steps.push.outputs.payment-provider-digest }}
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
@@ -53,6 +62,8 @@ jobs:
           docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
           docker build -t "$REGISTRY/duebird/keycloak:${GITHUB_SHA}" app/services/keycloak
           docker build -t "$REGISTRY/duebird/worker:${GITHUB_SHA}" app/services/worker
+          docker build -t "$REGISTRY/duebird/renderer:${GITHUB_SHA}" app/services/renderer
+          docker build -t "$REGISTRY/duebird/tax-provider:${GITHUB_SHA}" app/thirdparty/tax-provider
           docker build -t "$REGISTRY/duebird/payment-provider:${GITHUB_SHA}" app/thirdparty/payment-provider
         env:
           REGISTRY: ${{ vars.REGISTRY }}
@@ -72,6 +83,8 @@ jobs:
           push api digest
           push keycloak keycloak-digest
           push worker worker-digest
+          push renderer renderer-digest
+          push tax-provider tax-provider-digest
           push payment-provider payment-provider-digest
           docker logout "$REGISTRY"
       - name: deploy to staging by digest
@@ -84,6 +97,8 @@ jobs:
           DIGEST: ${{ steps.push.outputs.digest }}
           KEYCLOAK_DIGEST: ${{ steps.push.outputs.keycloak-digest }}
           WORKER_DIGEST: ${{ steps.push.outputs.worker-digest }}
+          RENDERER_DIGEST: ${{ steps.push.outputs.renderer-digest }}
+          TAX_PROVIDER_DIGEST: ${{ steps.push.outputs.tax-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ steps.push.outputs.payment-provider-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
@@ -94,6 +109,7 @@ jobs:
             -f deploy/duebird-data/values-staging.yaml \
             --set keycloak.image="$REGISTRY/duebird/keycloak@$KEYCLOAK_DIGEST" \
             --set paymentProvider.image="$REGISTRY/duebird/payment-provider@$PAYMENT_PROVIDER_DIGEST" \
+            --set taxProvider.image="$REGISTRY/duebird/tax-provider@$TAX_PROVIDER_DIGEST" \
             --wait --timeout 10m
           helm upgrade --install duebird-api deploy/duebird \
             -f deploy/duebird/values-staging.yaml \
@@ -101,6 +117,8 @@ jobs:
             --set image.digest="$DIGEST" \
             --set worker.image.repository="$REGISTRY/duebird/worker" \
             --set worker.image.digest="$WORKER_DIGEST" \
+            --set renderer.image.repository="$REGISTRY/duebird/renderer" \
+            --set renderer.image.digest="$RENDERER_DIGEST" \
             --set-string environment=staging \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig
