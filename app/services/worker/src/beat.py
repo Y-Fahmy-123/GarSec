@@ -12,6 +12,10 @@ app.conf.beat_schedule = {
     "sweep-sends": {"task": "general.sweep_sends", "schedule": 60, "options": {"queue": "general", "expires": 60}},
     "sweep-pdfs": {"task": "general.sweep_pdfs", "schedule": 60, "options": {"queue": "general", "expires": 60}},
     "sweep-reminders": {"task": "general.sweep_reminders", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    "sweep-reports": {"task": "general.sweep_reports", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    "sweep-exports": {"task": "general.sweep_exports", "schedule": 60, "options": {"queue": "general", "expires": 60}},
+    # At night, UTC. Asked again and again, so an outage is made up for; each report runs once.
+    "plan-reports": {"task": "general.plan_reports", "schedule": crontab(minute="*/10", hour="1-4"), "options": {"queue": "general", "expires": 600}},
     # In working hours, UTC: nobody wants a text message about money at night.
     "plan-reminders": {"task": "general.plan_reminders", "schedule": crontab(minute="*/10", hour="8-16"), "options": {"queue": "general", "expires": 600}},
     # How long an event waits at most before its first delivery, on a quiet day.

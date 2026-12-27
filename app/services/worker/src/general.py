@@ -1,5 +1,5 @@
 """worker-general: everything that needs no payment key."""
-from . import config, reminders, rendering, sending, webhooks
+from . import config, reminders, rendering, reports, sending, webhooks
 from .db.database import Database
 from .files import FileStore
 from .http.safe_client import SafeClient
@@ -76,3 +76,32 @@ def sweep_webhooks():
     whose job was lost."""
     for delivery_id in database.take_due_webhook_deliveries(100):
         app.send_task("general.deliver_webhook", kwargs={"delivery_id": delivery_id})
+
+
+@job(app, "general.run_report", "run_id")
+def run_report(run_id):
+    reports.run_report(database, files, run_id)
+
+
+@job(app, "general.sweep_reports")
+def sweep_reports():
+    for run_id in database.take_due_report_runs(100):
+        app.send_task("general.run_report", kwargs={"run_id": run_id})
+
+
+@job(app, "general.plan_reports")
+def plan_reports():
+    """Every saved report runs once a night."""
+    for run_id in database.plan_report_runs(500):
+        app.send_task("general.run_report", kwargs={"run_id": run_id})
+
+
+@job(app, "general.run_export", "export_id")
+def run_export(export_id):
+    reports.run_export(database, files, export_id)
+
+
+@job(app, "general.sweep_exports")
+def sweep_exports():
+    for export_id in database.take_due_exports(100):
+        app.send_task("general.run_export", kwargs={"export_id": export_id})
