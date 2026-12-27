@@ -97,7 +97,7 @@ export function decide({ operation, role, session, now }) {
 export const isWithin = (wanted, granted) => wanted.length > 0 && wanted.every((scope) => granted.includes(scope));
 
 // Then the keys they created go, except those that an owner keeps (SC-ORG-3.3).
-export const losesOwnership = (from, to) => from === "owner" && to !== "owner";
+export const losesOwnership = (from, to) => from === "owner" && to === "viewer";
 
 // Making someone an owner needs a fresh MFA check too, whichever way it's done.
 export const grantNeedsFreshMfa = (role) => role === "owner";

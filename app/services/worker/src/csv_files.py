@@ -12,7 +12,7 @@ MAX_BYTES = 20 * 1024 * 1024  # the worker holds it in memory
 
 # Also after spaces, line breaks or quotes, which some programs drop, and in the wide forms
 # that some take for the same characters.
-FORMULA = re.compile(r"[\s\"']*[=+\-@\uff1d\uff0b\uff0d\uff20]|[ \"'\n]*[\t\r]")
+FORMULA = re.compile(r"[\s\"']*[=+\-@\uff1d\uff0b\uff0d]|[ \"'\n]*[\t\r]")
 
 
 class FileTooLarge(Exception):

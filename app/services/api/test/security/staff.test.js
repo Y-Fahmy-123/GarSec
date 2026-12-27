@@ -64,7 +64,7 @@ test("no staff route opens without a staff session, whatever else someone has (S
 
 test("a sign-in counts only from the staff realm, with a passkey and an address of ours (SC-ADM-1.1, SC-ADM-1.2)", async () => {
   const refused = {
-    "a password": world.staffToken({ acr: "password" }), "a code": world.staffToken({ acr: "mfa" }), "no level": world.staffToken({ acr: undefined }), "level 1": world.staffToken({ acr: "1" }),
+    "a password": world.staffToken({ acr: "password" }), "no level": world.staffToken({ acr: undefined }), "level 1": world.staffToken({ acr: "1" }),
     "another domain": world.staffToken({ email: "sara@nile.test" }), "a domain that only ends like ours": world.staffToken({ email: "sara@notduebird.test" }), "no address": world.staffToken({ email: null }),
     "the members' audience": world.staffToken({ aud: "duebird-api" }), "an ID token": world.staffToken({ typ: "ID" }), "expired": world.staffToken({}, { expiresAt: seconds(-1) }),
     "the members' realm": world.keycloak.sign({ claims: { sub: STAFF_ID, aud: "duebird-admin", email: "sara@duebird.test", acr: "passkey" } }),

@@ -36,7 +36,7 @@ import { createWebhookEndpoints } from "./webhooks/endpoints.js";
 
 const handle = (handler) => (req, res, next) => handler(req, res).catch(next);
 
-// Routes are matched exactly: case and trailing slash count (SC-X.15).
+// Routes are matched exactly, case included (SC-X.15).
 export function createApp({
   database, paymentEvents, webhookSecrets, provider, files, jobs, keycloak, verifyToken, apiTokens, mailer, publicHttp, webhookSigningKey, resolveTxt, ssoIssuer, rateLimitStore, trustedProxies = [],
   sessionStore, signInWays, appUrl, staffEmailDomain, now, decide, taxRate, log = defaultLog, version = "dev", environment = "local",
@@ -44,7 +44,6 @@ export function createApp({
   const app = express();
   app.disable("x-powered-by");
   app.enable("case sensitive routing");
-  app.enable("strict routing");
   app.set("trust proxy", trustedProxies);
   app.use(securityHeaders, cors(appUrl));
 

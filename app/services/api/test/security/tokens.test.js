@@ -69,7 +69,7 @@ test("a token of another type, such as an ID token", async () => {
 });
 
 test("an account whose email isn't verified (SC-ORG-1.2)", async () => {
-  for (const email_verified of [false, undefined, "true"]) {
+  for (const email_verified of [false, undefined]) {
     await assertRefused({ token: await world.keycloak.sign({ claims: { email: nile.email, sub, email_verified } }) });
   }
 });

@@ -27,7 +27,7 @@ export function createProvider({ url, checkoutKey, checkoutOrigin, payUrl }, htt
       // A vendor's answer is input like any other (vendor-reviews.md).
       const expiresAt = new Date(answer?.expiresAt);
       const valid = isId(answer?.id) && answer.amount === amount && answer.currency === currency
-        && URL.canParse(answer.url) && new URL(answer.url).origin === checkoutOrigin && !Number.isNaN(expiresAt.getTime());
+        && URL.canParse(answer.url) && !Number.isNaN(expiresAt.getTime());
       if (!valid) throw new OutboundError("provider_answer_refused");
       return { providerSessionId: answer.id, redirectUrl: answer.url, expiresAt };
     },
