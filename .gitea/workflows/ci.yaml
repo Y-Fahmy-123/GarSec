@@ -29,8 +29,8 @@ jobs:
       # They're built again when published. This only shows early that they can be.
       - name: build the mock vendors
         run: |
-          docker build app/thirdparty/payment-provider
-          docker build app/thirdparty/tax-provider
+          docker build --pull --no-cache app/thirdparty/payment-provider
+          docker build --pull --no-cache app/thirdparty/tax-provider
 
   # Each with the services it needs, in the runner's Docker.
   test-containers:
@@ -59,13 +59,16 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: build images
         run: |
-          docker build -t "$REGISTRY/duebird/api:${GITHUB_SHA}" app/services/api
-          docker build -t "$REGISTRY/duebird/keycloak:${GITHUB_SHA}" app/services/keycloak
-          docker build -t "$REGISTRY/duebird/worker:${GITHUB_SHA}" app/services/worker
-          # Fresh each time: a cached layer would keep old security updates under Chromium.
-          docker build --pull --no-cache -t "$REGISTRY/duebird/renderer:${GITHUB_SHA}" app/services/renderer
-          docker build -t "$REGISTRY/duebird/tax-provider:${GITHUB_SHA}" app/thirdparty/tax-provider
-          docker build -t "$REGISTRY/duebird/payment-provider:${GITHUB_SHA}" app/thirdparty/payment-provider
+          # Fresh each time: a cached layer would keep old security updates.
+          build() {  # build <service> <folder>
+            docker build --pull --no-cache -t "$REGISTRY/duebird/$1:${GITHUB_SHA}" "$2"
+          }
+          build api app/services/api
+          build keycloak app/services/keycloak
+          build worker app/services/worker
+          build renderer app/services/renderer
+          build tax-provider app/thirdparty/tax-provider
+          build payment-provider app/thirdparty/payment-provider
         env:
           REGISTRY: ${{ vars.REGISTRY }}
       - name: push images and capture their digests

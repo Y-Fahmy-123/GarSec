@@ -114,7 +114,7 @@ public class MagicLinkAuthenticator implements Authenticator {
         AuthenticationSessionModel authSession = context.getAuthenticationSession();
         int lifespan = realm.getActionTokenGeneratedByUserLifespan(ResetCredentialsActionToken.TOKEN_TYPE);
         ResetCredentialsActionToken token = new ResetCredentialsActionToken(
-            user.getId(), user.getEmail(), Time.currentTime() + lifespan,
+            user.getId(), user.getEmail(), Math.toIntExact(Time.currentTimeSeconds() + lifespan),
             AuthenticationSessionCompoundId.fromAuthSession(authSession).getEncodedId(),
             authSession.getClient().getClientId());
         String link = UriBuilder.fromUri(context.getActionTokenUrl(
