@@ -6,7 +6,6 @@ Duebird's secrets — the database and Redis passwords, Keycloak's, the vendor k
 
 ```bash
 # staging
-SIGNING_KEY="$(openssl rand -base64 48)" \
 POSTGRES_PASSWORD=... DB_PASSWORD=... DB_MIGRATOR_PASSWORD=... \
 KEYCLOAK_DB_PASSWORD=... REDIS_PASSWORD=... \
 KEYCLOAK_ADMIN_PASSWORD=... KEYCLOAK_ADMIN_CLIENT_SECRET=... \
@@ -34,6 +33,7 @@ FILES_MASTER_KEY="$(openssl rand -base64 32)" \
 | `payment-webhook-secret`, `payment-webhook-secrets` | The mock provider signs with the first; the API accepts any in the second. To change it without losing events, set `PAYMENT_WEBHOOK_SECRETS="new,old"` for a while |
 | `tax-provider-key` | `worker-general`, and the mock tax provider itself |
 | `sms-provider-key` | `worker-general`, and the mock SMS provider itself |
+| `signing-key` | The API only. Signs the tokens of the public API: an RSA key of at least 2048 bits, PKCS #8 in base64. The script makes one if you don't supply `SIGNING_KEY`. Changing it ends the tokens in use, which last 15 minutes at most; API keys keep working |
 | `webhook-signing-key` | The API and `worker-general`. Every webhook endpoint's signing secret is made from it, so a copy of the database isn't enough to forge a delivery. **Keep a copy, and don't change it:** every customer would have to register again |
 | `files-api-password`, `files-worker-password` | The API and `worker-general`: one account each on the file store, limited to what they add and read. The API's can also delete receipts |
 | `files-admin-password` | The file store, and the job that sets it up on each deploy. No running service receives it |

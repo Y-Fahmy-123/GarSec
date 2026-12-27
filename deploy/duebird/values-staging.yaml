@@ -1,6 +1,7 @@
 environment: staging
 replicas: 1
 appUrl: https://app.staging.duebird.test
+apiUrl: https://api.staging.duebird.test
 keycloak:
   # keycloak.publicUrl in ../duebird-data/values-staging.yaml, plus /realms/duebird.
   issuer: https://auth.staging.duebird.test/realms/duebird

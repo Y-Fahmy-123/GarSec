@@ -1,6 +1,7 @@
 environment: prod
 replicas: 2
 appUrl: https://app.duebird.test
+apiUrl: https://api.duebird.test
 keycloak:
   # keycloak.publicUrl in ../duebird-data/values-prod.yaml, plus /realms/duebird.
   issuer: https://auth.duebird.test/realms/duebird
