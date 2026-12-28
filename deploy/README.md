@@ -26,7 +26,9 @@ helm upgrade --install duebird-api deploy/duebird \
   --set worker.image.repository=git.duebird.local/duebird/worker \
   --set worker.image.digest=sha256:<the digest the pipeline built> \
   --set renderer.image.repository=git.duebird.local/duebird/renderer \
-  --set renderer.image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
+  --set renderer.image.digest=sha256:<the digest the pipeline built> \
+  --set web.image.repository=git.duebird.local/duebird/web \
+  --set web.image.digest=sha256:<the digest the pipeline built> --wait --timeout 3m
 ```
 
 The pipeline runs the same two commands as the namespace's `deployer` account, with `HELM_DRIVER=configmap`: that account may not read secrets, which is where Helm keeps its release records by default. Use the same setting when you run them by hand, or Helm won't see the pipeline's releases.
@@ -52,6 +54,22 @@ image.digest must be a sha256:... digest, not a tag (T-CICD-13)
 - Pods run **non-root**, read-only root filesystem, all capabilities dropped, `RuntimeDefault` seccomp.
 - `environment` must be `staging` or `prod` — a typo can't invent a namespace.
 - Per-environment values in `values-staging.yaml` / `values-prod.yaml`.
+
+## Try it on this machine
+
+Without the forge there's no `git.duebird.local` to pull from. [`infra/kind/registry.sh`](../infra/kind/registry.sh) starts a registry that the kind cluster can use instead. After `infra/setup`, from the repository's root, in Git Bash on Windows:
+
+```bash
+infra/kind/registry.sh
+publish() {  # publish <service> <folder>
+  docker build -q -t "localhost:5001/duebird/$1:local" "$2" && docker push -q "localhost:5001/duebird/$1:local"
+  docker inspect --format='{{index .RepoDigests 0}}' "localhost:5001/duebird/$1:local"
+}
+for service in api keycloak worker renderer web; do publish $service app/services/$service; done
+for vendor in payment-provider tax-provider sms-provider; do publish $vendor app/thirdparty/$vendor; done
+```
+
+It prints each image's digest. Create the secrets, then run the two `helm` commands from the top of this page with those digests, and `localhost:5001` for `git.duebird.local`. `infra/kind/registry.sh delete` and `kind delete cluster --name duebird` take it all away.
 
 ## PostgreSQL
 
@@ -238,4 +256,15 @@ Sprint 4, in a throwaway kind cluster (2026-12-27):
 | `worker-general` reaches the renderer and the API doesn't. For a few seconds after a worker pod starts, it's refused too, and the job is tried again | Confirmed |
 | The file store and its setup job run as the chart has them | Confirmed |
 
-**Not tested:** both charts installed as a whole since sprint 3. The workers, `redis-jobs`, the mock providers and the upgrade steps have been rendered and linted, and run in `app/compose.yaml`, but not in a cluster. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address.
+Both charts as a whole, staging only, in a kind cluster on a 16 GB Windows laptop with 8 GB for Docker (2026-12-28):
+
+| Claim | Result |
+|---|---|
+| The policy check passes with kindnet: the same namespace connects, the other one is blocked | Confirmed |
+| The deploy step of `ci.yaml`, as it is there and as the `deployer` account, installs both charts by digest | Confirmed. All 16 pods became ready with no restart, in 4 minutes including the pulls |
+| Without a digest, or with a tag, for the web image or Keycloak, the charts refuse to render | Confirmed |
+| `npm run test:smoke` through the edge, over HTTPS: from sign-up to payment, PDF, refund, credit note, attachment, report and export | Confirmed |
+| `staging.sh sleep` and `wake`, and a second deploy over the first | Confirmed |
+| Memory of the whole cluster | 2.4 GB |
+
+**Not tested:** production since sprint 3, and the upgrade steps. Also sign-in with the real Google and GitHub (stand-ins were used), the Gitea pipeline itself, and anything through a public address.
