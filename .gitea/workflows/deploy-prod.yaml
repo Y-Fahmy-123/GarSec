@@ -28,6 +28,9 @@ on:
         required: true
       payment-provider-digest:
         description: "Mock payment provider image digest to release (sha256:...), already live in staging"
+      web-digest:
+        description: "Web/edge image digest to release (sha256:...), already live in staging"
+        required: true
         required: true
 
 jobs:
@@ -39,7 +42,7 @@ jobs:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332  # v4.1.7
       - name: refuse a tag, demand a digest (T-CICD-13)
         run: |
-          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$RENDERER_DIGEST" "$TAX_PROVIDER_DIGEST" "$SMS_PROVIDER_DIGEST" "$PAYMENT_PROVIDER_DIGEST"; do
+          for digest in "$DIGEST" "$KEYCLOAK_DIGEST" "$WORKER_DIGEST" "$RENDERER_DIGEST" "$TAX_PROVIDER_DIGEST" "$SMS_PROVIDER_DIGEST" "$PAYMENT_PROVIDER_DIGEST" "$WEB_DIGEST"; do
             case "$digest" in
               sha256:*) echo "digest ok" ;;
               *) echo "::error::release needs a sha256: digest, not a tag"; exit 1 ;;
@@ -54,6 +57,7 @@ jobs:
           TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
           SMS_PROVIDER_DIGEST: ${{ inputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
+          WEB_DIGEST: ${{ inputs.web-digest }}
       - name: deploy to production by digest
         env:
           KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_PROD }}
@@ -68,6 +72,7 @@ jobs:
           TAX_PROVIDER_DIGEST: ${{ inputs.tax-provider-digest }}
           SMS_PROVIDER_DIGEST: ${{ inputs.sms-provider-digest }}
           PAYMENT_PROVIDER_DIGEST: ${{ inputs.payment-provider-digest }}
+          WEB_DIGEST: ${{ inputs.web-digest }}
         run: |
           echo "$KUBECONFIG_DATA" > /tmp/kubeconfig && export KUBECONFIG=/tmp/kubeconfig
           # The datastores and Keycloak first: the API's migrations run before anything
@@ -87,6 +92,8 @@ jobs:
             --set worker.image.digest="$WORKER_DIGEST" \
             --set renderer.image.repository="$REGISTRY/duebird/renderer" \
             --set renderer.image.digest="$RENDERER_DIGEST" \
+            --set web.image.repository="$REGISTRY/duebird/web" \
+            --set web.image.digest="$WEB_DIGEST" \
             --set-string environment=prod \
             --wait --timeout 3m
           rm -f /tmp/kubeconfig
