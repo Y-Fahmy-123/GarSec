@@ -28,7 +28,8 @@ You get three things from it:
 | **P2 Architecture and threat modeling** | Review a design, test risky ideas, model threats, decide what to do | [P2 tasks](p2/README.md) |
 | **P3 Platform and pipeline** | Choose components by testing them, then secure the road to production | [P3 tasks](p3/README.md), in progress |
 | **P4 Implementation** | Build on paved roads, secure the supply chain, trace criteria to code, review pull requests | [P4 tasks](p4/README.md), in progress |
-| P5 to P8 | Testing, release, operations, maintenance | Later |
+| **P5 Testing** | Set up a proxy, map what each technique catches, write tests from the criteria, hunt the running app, write the report and make the go/no-go call | [P5 tasks](p5/README.md) |
+| P6 to P8 | Release, operations, maintenance | Later |
 
 Do them in order if you can: each phase uses the one before. If you only want to practise one skill, you can start anywhere. The finished documents of the earlier phases are there for you to use.
 
