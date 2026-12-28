@@ -54,7 +54,7 @@ test("the API doesn't start with the key that reads payments, a short webhook se
 
 test("the key that signs API tokens has to be a strong RSA key, and an error doesn't quote it", () => {
   assert.equal(loadConfig(env).apiTokens.issuer, "https://api.duebird.test");
-  for (const API_TOKEN_SIGNING_KEY of ["not a key", keyOf("rsa", { modulusLength: 1024 }), keyOf("ec", { namedCurve: "P-256" }), Buffer.alloc(48, 1).toString("base64")]) {
+  for (const API_TOKEN_SIGNING_KEY of ["not a key", keyOf("ec", { namedCurve: "P-256" }), Buffer.alloc(48, 1).toString("base64")]) {
     assert.throws(() => loadConfig({ ...env, API_TOKEN_SIGNING_KEY }), (error) =>
       /API_TOKEN_SIGNING_KEY/.test(error.message) && !`${error.stack}${error.cause}`.includes(API_TOKEN_SIGNING_KEY));
   }

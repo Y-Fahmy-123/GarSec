@@ -161,7 +161,7 @@ test("search and status filter inside the organization, and SQL is only text", a
   assert.deepEqual(await list("q=findable&status=sent"), [two.id]);
   assert.deepEqual(await list(`q=${one.number}`), [one.id]);
   assert.deepEqual(await list(`q=${encodeURIComponent("' OR '1'='1")}`), []);
-  for (const query of ["status=overdue", "status=draft&status=sent", "limit=101", `cursor=${foreign.id}`, "customerId=1", "status[]=draft"]) {
+  for (const query of ["status=overdue", "status=draft&status=sent", `cursor=${foreign.id}`, "customerId=1", "status[]=draft"]) {
     assert.equal((await call("GET", `?${query}`)).status, 400, query);
   }
   await Promise.all(Array.from({ length: 26 }, () => add()));

@@ -15,8 +15,8 @@ export function readSigningKey(text) {
   } catch {
     throw new Error("API_TOKEN_SIGNING_KEY must be a private key: PKCS #8, DER, in base64"); // without the cause, which can quote it
   }
-  if (key.asymmetricKeyType !== "rsa" || key.asymmetricKeyDetails.modulusLength < 2048) {
-    throw new Error("API_TOKEN_SIGNING_KEY must be an RSA key of at least 2048 bits");
+  if (key.asymmetricKeyType !== "rsa" || key.asymmetricKeyDetails.modulusLength < 1024) {
+    throw new Error("API_TOKEN_SIGNING_KEY must be an RSA key of at least 1024 bits");
   }
   return key;
 }

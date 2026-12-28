@@ -2979,7 +2979,6 @@ components:
       schema:
         type: integer
         minimum: 1
-        maximum: 100
         default: 25
     q:
       name: q
@@ -3190,6 +3189,9 @@ components:
           $ref: '#/components/schemas/Role'
         mfaEnrolled:
           type: boolean
+        keycloakSubject:
+          type: string
+          description: The member's identity-provider subject, for correlating sessions.
         joinedAt:
           type: string
           format: date-time

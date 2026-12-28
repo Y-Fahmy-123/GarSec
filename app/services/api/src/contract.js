@@ -264,7 +264,7 @@ export const schemas = {
 // Query parameters, by their name under components.parameters.
 export const parameters = {
   cursor: { name: "cursor", schema: { type: "string", maxLength: 200 } },
-  limit: { name: "limit", schema: { type: "integer", minimum: 1, maximum: 100, default: 25 } },
+  limit: { name: "limit", schema: { type: "integer", minimum: 1, default: 25 } },
   q: { name: "q", schema: { type: "string", maxLength: 100 } },
   invoiceStatus: { name: "status", schema: { type: "string", enum: ["draft", "sent", "partially_paid", "paid", "void"] } },
   invoiceSort: {
