@@ -29,7 +29,10 @@ test:
 endif
 
 # The slice against real PostgreSQL, Redis, Keycloak and mail. Needs Docker and app/.env.
+# From empty: `--build` replaces Keycloak and the mock provider but not PostgreSQL, and then
+# they disagree about earlier accounts and payments.
 e2e:
+	docker compose --profile test down
 	docker compose --profile test up -d --build --wait api fake-github payment-provider worker-general worker-money scheduler tax-provider sms-provider files-gateway web
 	cd $(SVC_DIR) && npm run test:e2e
 

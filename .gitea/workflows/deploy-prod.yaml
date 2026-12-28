@@ -28,9 +28,9 @@ on:
         required: true
       payment-provider-digest:
         description: "Mock payment provider image digest to release (sha256:...), already live in staging"
+        required: true
       web-digest:
         description: "Web/edge image digest to release (sha256:...), already live in staging"
-        required: true
         required: true
 
 jobs:

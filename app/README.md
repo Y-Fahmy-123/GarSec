@@ -53,16 +53,19 @@ Every feature uses these. `make test` fails if code goes around them.
 
 ## Try it
 
+**New here? Follow [Run Duebird on your own machine](RUN-LOCALLY.md),** which starts from nothing. In short:
+
 ```bash
-cp .env.example .env     # fill in random values
-docker compose up -d --build --wait api
+bash make-env.sh         # writes .env with random values
+docker compose down      # always before `up`: see the guide
+docker compose up -d --build --wait
 curl -i localhost:8080/v1/signup -H 'content-type: application/json' \
   -d '{"organizationName":"Nile Design","email":"owner@nile.test"}'
 # The token is in the email, after #token=
 curl -i localhost:8080/v1/signup/verify -H 'content-type: application/json' -d '{"token":"<token>"}'
 ```
 
-To try a payment, start the rest too: `docker compose up -d --build --wait`. The mock provider's page is on port 8082.
+The mock payment provider's page is on port 8082. `npm run test:smoke` in `services/api` goes through the whole product once.
 
 Mail arrives in Mailpit at <http://localhost:8025>. Nothing is created until the token is used. Then Keycloak emails a second link, for choosing a password.
 
