@@ -20,6 +20,10 @@ GarSec is built for people learning/practicing Application Security and DevSecOp
 
 **[Start here](learn/README.md).** Guides exist for P0, P1 and P2 so far.
 
+## Run it
+
+[Run Duebird on your own machine](app/RUN-LOCALLY.md) takes you from nothing to a paid invoice. You need Docker and Git.
+
 ## Where things are
 
 | Path | What's there |
@@ -30,6 +34,7 @@ GarSec is built for people learning/practicing Application Security and DevSecOp
 | `api/openapi.yaml` | The API contract, written before the code |
 | `docs/02-design/` | Architecture, data model, and the P2 threat modeling work |
 | `docs/03-platform/` | The platform design: from a commit to production |
+| `app/` | The product itself, and [how to run it](app/RUN-LOCALLY.md) |
 | `platform/` | What the platform is built from, and the checks that prove it works |
 | `docs/adr/` | Architecture decision records |
 | `docs/personas/` | Briefs for the simulated colleagues the AppSec engineer works with |
