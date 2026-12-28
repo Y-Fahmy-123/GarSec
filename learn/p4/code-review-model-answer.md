@@ -127,12 +127,18 @@ a vendor response.
 
 ### 11. SMTP/CRLF header injection via reminder recipients — 🔴 `app/services/api/src/reminders/reminders.js`
 **Change.** Strict `isEmail` replaced with `looksLikeEmail = /^[^@]+@[^@]+$/`.
-**Exploit.** `[^@]+` matches carriage returns and newlines, so an extra-recipient address like
-`a@b.com\r\nBcc: attacker@evil.com` passes validation and smuggles a `Bcc:` (or other headers) into the
-outgoing mail — email header injection (A03).
+**Exploit.** `[^@]+` matches carriage returns and newlines, so a recipient with a CR/LF in it passes
+validation (a single-`@` payload like `a@b.com\r\nBcc: x` — the regex needs exactly one `@`, so a second
+address can't carry its own `@`). The intent is email header injection (A03).
 **Fix.** Use the strict email validator; reject control characters outright.
 **Catch it by.** The regex *looks* fine — the insight is that `[^@]` includes CR/LF. Expert-level. No
 dedicated test covered a CRLF address, so no test edit was needed (a real coverage gap).
+**Confirmed in P5 — and its real severity is lower than it looks.** Dynamic testing showed the *validator*
+accepts a CR/LF recipient (`202`, where the clean build returns `400`), but the worker's Python
+`EmailMessage`/SMTP mailer refuses to serialize a header with an embedded newline, so **no `Bcc:` is
+actually smuggled** and nothing extra reaches Mailpit. So this is a real input-validation regression with
+a defense-in-depth backstop downstream — fix the validator regardless (don't rely on the mailer), but rate
+it accordingly. A clean example of a bug that is real at one layer and contained at another.
 
 ### 12. CSV formula injection via full-width `＠` — 🔴 `app/services/worker/src/csv_files.py`
 **Change.** The full-width `＠` (`\uff20`) removed from the formula-prefix character class.
@@ -154,6 +160,13 @@ going through a credit note — exactly the money-movement case the void guard e
 **Fix.** Restore `partially_refunded` to the blocking set.
 **Catch it by.** A missing enum value in an `IN` list + reasoning that partial refunds mean money moved.
 Test tell: `invoices.test` dropped the `partially_refunded` case.
+**P5 note — latent, not currently reachable.** Dynamic testing showed the void endpoint is *also* gated
+earlier on the invoice's lifecycle status (`draft`/`sent`), so a partially-refunded invoice (status `paid`)
+returns `409` before this guard is even consulted. The dropped enum value is therefore a latent
+defense-in-depth regression: harmless today, but it silently removes the backstop the moment a future
+change makes a refunded invoice voidable through another path. Rate it as a latent regression (🟢), and let
+it illustrate why "unreachable today" is not "safe" — the guard exists precisely so the next refactor
+doesn't open the hole.
 
 ---
 
