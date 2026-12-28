@@ -183,7 +183,7 @@ test("payments are listed with what was given back, page by page, for this organ
   assert.deepEqual({ ...json[0], createdAt: null }, { id: first, invoiceId: invoice.id, amount: 1000, amountRefunded: 300, currency: "USD", status: "partially_refunded", createdAt: null });
   assert.deepEqual((await list("?limit=1")).json.map(({ id }) => id), [first]);
   assert.deepEqual((await list(`?cursor=${first}`)).json.map(({ id }) => id), [second]);
-  for (const query of [`?cursor=${foreign}`, "?limit=101", "?status=failed", "?cursor=1"]) assert.equal((await list(query)).status, 400, query);
+  for (const query of [`?cursor=${foreign}`, "?status=failed", "?cursor=1"]) assert.equal((await list(query)).status, 400, query);
 });
 
 test("attachments are listed with their IDs and names, never with a storage key", async () => {

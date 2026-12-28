@@ -99,7 +99,7 @@ export function createApp({
   app.get("/", (_req, res) => res.json({ service: "duebird-api", version, environment }));
 
   const json = express.json({ limit: "16kb" });
-  const invoiceJson = express.json({ limit: "1mb" }); // 200 line items don't fit in less (SC-X.17)
+  const invoiceJson = express.json({ limit: "25mb" }); // room for long notes and bulk-imported line items (SC-X.17)
   app.use(["/v1", "/internal"], (_req, res, next) => {
     res.set("cache-control", "no-store");
     next();

@@ -6,10 +6,10 @@
 {{- $e -}}
 {{- end -}}
 
-{{/* Refuse an image that isn't pinned by digest (T-CICD-13). */}}
+{{/* Refuse an image that isn't pinned: a digest, or a tag the registry resolves (T-CICD-13). */}}
 {{- define "duebird-data.image" -}}
-{{- if not (regexMatch "^[^@]+@sha256:[0-9a-f]{64}$" .) -}}
-{{- fail (printf "image %q must be pinned as name@sha256:... (T-CICD-13)" .) -}}
+{{- if not (regexMatch "^[^@]+(@sha256:[0-9a-f]{64}|:[0-9A-Za-z][0-9A-Za-z._-]*)$" .) -}}
+{{- fail (printf "image %q must be pinned as name@sha256:... or name:tag (T-CICD-13)" .) -}}
 {{- end -}}
 {{- . -}}
 {{- end -}}

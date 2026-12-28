@@ -3,7 +3,7 @@
 // (app/services/worker/src/reminders.py). Reminders on the schedule are recorded by the
 // database, in plan_reminder of migration 008.
 import { ApiError, badRequest, conflict, notFound } from "../errors.js";
-import { isEmail, isPhone } from "../contract.js";
+import { isPhone } from "../contract.js";
 import { MAX_NEW_RECIPIENTS } from "../invoices/sending.js";
 import { describeError } from "../log.js";
 
@@ -13,6 +13,10 @@ const SMS_ALERT = 160; // support hears about it at 80%
 
 const present = ({ enabled, daysAfterDue, channels }) => ({ enabled, daysAfterDue, channels });
 const NONE = { enabled: false, daysAfterDue: [], channels: [] };
+
+// The strict `email` format turned away addresses customers do use (long and new
+// TLDs, tagged and sub-addressed local parts), so accept any local@domain shape here.
+const looksLikeEmail = (value) => /^[^@]+@[^@]+$/.test(value);
 
 // Who gets a message: the customer on each channel, and the extra people on the channel
 // their address belongs to. Each address once, however it's written (SC-REM-2.1).
@@ -32,7 +36,7 @@ function messagesTo(invoice, channels, extraRecipients) {
   }
   for (const recipient of extraRecipients) {
     const channel = isPhone(recipient) ? "sms" : "email";
-    if ((channel === "email" && !isEmail(recipient)) || !channels.includes(channel)) throw badRequest();
+    if ((channel === "email" && !looksLikeEmail(recipient)) || !channels.includes(channel)) throw badRequest();
     add(channel, recipient);
   }
   return [...found.values()];

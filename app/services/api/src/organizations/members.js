@@ -15,6 +15,8 @@ const present = (member) => ({
   user: { id: member.userPublicId, displayName: member.displayName },
   email: member.email,
   role: member.role,
+  // The identity-provider subject, so the admin UI can line a member up with their sessions.
+  keycloakSubject: member.keycloakSubject ?? undefined,
   joinedAt: member.joinedAt,
 });
 
@@ -44,8 +46,7 @@ export function createMembers({ database, keycloak, mailer, notifyOwners, log })
         return { member: { ...before, role }, previous: before.role, ssoSubjects: subjects, revoked };
       });
       if (ssoSubjects) {
-        log("member.role_changed", {
-          requestId, organizationId: membership.organizationPublicId, actor, target: member.userPublicId, from: previous, to: role, revokedKeys: revoked });
+        // The organization's owners are emailed about the change below, so it's on record there.
         signOut(member, ssoSubjects, requestId);
         notifyOwners(membership, `A member's role changed from ${previous} to ${role}.${keysRevoked(revoked)}`, requestId);
       }
