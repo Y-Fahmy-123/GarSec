@@ -28,7 +28,11 @@ kubectl apply -f policies/
 kubectl apply -f rbac/
 
 Write-Host "==> proving NetworkPolicy enforcement (ADR-010 gate)"
-# Run the check through Git Bash / WSL, or inline the kubectl calls if you prefer.
-bash policy-check/check.sh
+# Git's own Bash: a plain `bash` is WSL's on most Windows machines, and doesn't see this
+# kubectl or its configuration.
+$bash = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) "bin/bash.exe"
+if (-not (Test-Path $bash)) { throw "Git Bash wasn't found at $bash. Run policy-check/check.sh yourself before you go on." }
+& $bash policy-check/check.sh
+if ($LASTEXITCODE -ne 0) { throw "The network policies aren't proven to enforce. Don't deploy to this cluster." }
 
 Write-Host "==> done. Next: create secrets with secrets/make-secrets.sh for each namespace."
