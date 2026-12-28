@@ -14,10 +14,9 @@
 | 2 | [CI/CD and supply-chain security](task-2-supply-chain.md) | A map of what each scanner sees, and a parts list for one image |
 | 3 | [Trace criteria to code](task-3-trace-criteria.md) | Proof, or not, that five security criteria are met |
 | 4 | [The AppSec review loop](task-4-review-loop.md) | Review comments on four real findings |
+| 5 | [Secure code review (capstone)](task-5-secure-code-review.md) | Your findings on ~20 planted vulnerabilities in the `training` edition |
 
-**task-5 — Secure code review (capstone):** coming after the vulnerability set and model answer are ready.
-
-**Short on time?** Do tasks 1 and 4. They cover building safely and reviewing well.
+**Short on time?** Do tasks 1 and 4. They cover building safely and reviewing well. The capstone (task 5) is the one to make time for if you only do one hands-on review.
 
 ## Before you start
 
