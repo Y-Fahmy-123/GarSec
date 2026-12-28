@@ -1,8 +1,11 @@
 # The API with a real PostgreSQL, Redis, Keycloak and Mailpit, for local development and
 # `make e2e`. Data is thrown away with the containers.
 #
-#   cp .env.example .env    # then fill it in once
+#   bash make-env.sh        # once: writes .env
+#   docker compose down     # always first: `--build` replaces some containers and not others
 #   docker compose up -d --build --wait
+#
+# RUN-LOCALLY.md has the whole way, for someone new.
 name: duebird-app
 
 services:
