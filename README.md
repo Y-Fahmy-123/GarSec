@@ -47,10 +47,10 @@ GarSec is built for people learning/practicing Application Security and DevSecOp
 |---|---|
 | P0 Inception and planning | Done |
 | P1 Requirements | Done |
-| P2 Architecture and threat modeling | Done, except an independent review |
-| P3 Platform and pipeline | In progress |
-| P4 Implementation | |
-| P5 Verification | |
+| P2 Architecture and threat modeling | Done |
+| P3 Platform and pipeline | Done |
+| P4 Implementation | Done |
+| P5 Verification | Done |
 | P6 Release | |
 | P7 Operations | |
 | P8 Maintenance | |
